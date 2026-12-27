@@ -86,6 +86,11 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var scanSeconds by remember { mutableIntStateOf(0) }
     var scanNotice by remember { mutableStateOf("") }
     var readStatus by remember { mutableStateOf("") }
+    val connectionEpoch=remember{AtomicLong(0L)}
+    var appViewActive by remember{mutableStateOf(false)}
+    var appViewStatus by remember{mutableStateOf("")}
+    var waterfall by remember{mutableStateOf<LiveWaterfallHistory?>(null)}
+    var waterfallStatus by remember{mutableStateOf("")}
 
     fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
     fun disarm(){
@@ -208,6 +213,11 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     }
 
     fun disconnect(){
+        connectionEpoch.incrementAndGet()
+        val prior=client
+        prior?.setFftRequested(false)
+        if(prior!=null)scope.launch{prior.stopAppView()}
+        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
         disarm();receivedAt.set(0L)
         discovery?.cancel();discovery=null;discovering=false
         client=null;live=null;dialog=false;askLogin=false
@@ -220,7 +230,9 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         if(askLogin&&(user.isBlank()||password.isBlank()||user.contains(':'))){
             status="Benutzer und Passwort für die Web-Anmeldung eingeben.";return
         }
+        connectionEpoch.incrementAndGet()
         disarm();receivedAt.set(0L)
+        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
         memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
         live=null;status="Verbinde …";dialog=false
         client=GalaxyLocalClient(context,ip,if(askLogin)user else "",if(askLogin)password else "")
@@ -243,19 +255,27 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     // Never leave an active polling session running in the background.
     DisposableEffect(owner){
         val observer=LifecycleEventObserver{_,event->
-            if(event==Lifecycle.Event.ON_PAUSE)disarm()
-            if(event==Lifecycle.Event.ON_STOP)disconnect()
+            if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP)disconnect()
         }
         owner.lifecycle.addObserver(observer)
-        onDispose{owner.lifecycle.removeObserver(observer);armed.set(false);controlEpoch.incrementAndGet();operation?.cancel()}
+        onDispose{owner.lifecycle.removeObserver(observer);armed.set(false);controlEpoch.incrementAndGet();connectionEpoch.incrementAndGet();client?.setFftRequested(false);operation?.cancel()}
     }
     LaunchedEffect(client){
         val current=client?:return@LaunchedEffect
+        val sessionEpoch=connectionEpoch.get()
+        var first=true
         while(isActive&&client===current){
             if(busy){delay(250);continue}
             try{
                 val value=current.readState()
                 ensureActive()
+                if(first){
+                    first=false
+                    current.startAppView{connectionEpoch.get()==sessionEpoch}
+                    ensureActive()
+                }
+                if(appViewActive&&!current.appViewActive)disarm()
+                appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
                 if(client===current&&!busy){
                     live=value
                     receivedAt.set(SystemClock.elapsedRealtime())
@@ -266,6 +286,9 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             catch(error:Exception){
                 if(client===current){
                     disarm();receivedAt.set(0L)
+                    connectionEpoch.incrementAndGet();current.setFftRequested(false)
+                    scope.launch{current.stopAppView()}
+                    appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
                     live=null;client=null
                     memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
                     askLogin=error is GalaxyLoginRequired
@@ -276,6 +299,41 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 break
             }
             delay(2_000)
+        }
+    }
+    LaunchedEffect(client,selectedTab,appViewActive){
+        waterfall=null;waterfallStatus=""
+        val current=client?:return@LaunchedEffect
+        if(selectedTab!=1||!appViewActive)return@LaunchedEffect
+        current.setFftRequested(true)
+        waterfallStatus="Warte auf echte Audio-FFT-Zeilen …"
+        var lastData=0L
+        try{
+            while(isActive&&client===current&&current.appViewActive){
+                if(busy){delay(250);continue}
+                val batch=current.readWaterfall()
+                ensureActive()
+                val now=SystemClock.elapsedRealtime()
+                if(batch!=null){
+                    val updated=mergeWaterfall(waterfall,batch)
+                    if(updated!==waterfall){
+                        waterfall=updated;lastData=now
+                        waterfallStatus="● LIVE · echte FFT-Daten"
+                    }
+                }
+                if(lastData!=0L&&now-lastData>1800L){
+                    waterfall=null;lastData=0L
+                    waterfallStatus="Warte auf frische FFT-Daten …"
+                }
+                delay(400)
+            }
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(error:Exception){
+            waterfall=null
+            waterfallStatus=if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültigen FFT-Daten empfangen."
+            appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
+        }finally{
+            current.setFftRequested(false)
         }
     }
     Box(
@@ -294,7 +352,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     listOf("Radio", "Dekoder", "Map").forEachIndexed { index, label ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { if(index!=0)disarm();selectedTab = index },
+                            onClick = { if(index!=0)disarm();if(index!=1)client?.setFftRequested(false);selectedTab = index },
                             icon = { Text(listOf("◉", "▤", "◎")[index], color = if (selectedTab == index) Cyan else Muted) },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
@@ -320,6 +378,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                         Column(Modifier.weight(1f)) {
                             Text("GALAXY OS", style = MaterialTheme.typography.headlineSmall)
                             Text(when { activeSweep!=null -> "Radio · Scan läuft …"; busy -> "Decoder-App · Bestätige …"; live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
+                            if(appViewStatus.isNotBlank())Text(appViewStatus,color=if(appViewActive)Color(0xFF63E88B) else Muted,style=MaterialTheme.typography.labelSmall)
                         }
                         OutlinedButton(
                             onClick = { if(client!=null || discovering)disconnect() else find() },
@@ -338,7 +397,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             fmResult=fmResult,hfResult=hfResult,activeSweep=activeSweep,scanSeconds=scanSeconds,
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
-                        1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live)
+                        1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }

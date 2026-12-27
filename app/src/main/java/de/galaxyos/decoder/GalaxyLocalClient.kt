@@ -19,6 +19,7 @@ import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -107,10 +108,17 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private val mutex=Mutex()
     private var authenticated=false
     private var verified=false
+    @Volatile private var appToken:String?=null
+    private val requestFft=AtomicBoolean(false)
+    @Volatile var appViewActive=false
+        private set
+    @Volatile var appViewStatus=""
+        private set
+    fun setFftRequested(value:Boolean){requestFft.set(value)}
     // Explicit, fixed GET and POST allowlists; no generic URL or remote decoder control.
     private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse{
-        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json")
-        val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start")
+        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/waterfall.json")
+        val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
         if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
         val route=galaxyRoute(context,ip)?:throw GalaxyLocalError("Keine direkte WLAN-/Hotspot-Verbindung zum ATS Mini.")
@@ -125,6 +133,10 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
                 append(if(path=="/")"Accept: text/html\r\n" else "Accept: application/json\r\n")
                 append("Cache-Control: no-store\r\n")
+                appToken?.let{token->
+                    append("X-Galaxy-App-Session: $token\r\n")
+                    append("X-Galaxy-App-FFT: "+(if(requestFft.get())"1" else "0")+"\r\n")
+                }
                 if(sendCredentials){
                     val token=Base64.encodeToString("$user:$password".toByteArray(Charsets.UTF_8),Base64.NO_WRAP)
                     append("Authorization: Basic $token\r\n")
@@ -191,7 +203,79 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                     GalaxyMode.fromWire(status.getInt("actual_mode"))!=null && status.getInt("phase") in 0..255)
                 verified=true
             }
+            if(appViewActive){
+                try{
+                    val view=get("/app/session.json")
+                    require(view.getInt("version")==1)
+                    if(!view.getBoolean("active")) {
+                        appViewActive=false;appToken=null;requestFft.set(false)
+                        appViewStatus="Lokales Layout wiederhergestellt. Neu verbinden für App-Ansicht."
+                    }
+                }catch(cancelled:CancellationException){throw cancelled}
+                catch(_:Exception){
+                    appViewActive=false;appToken=null;requestFft.set(false)
+                    appViewStatus="App-Ansicht nicht mehr bestätigt. Sie endet am Mini automatisch."
+                }
+            }
             live
+        }
+    }
+    suspend fun startAppView(allowed:()->Boolean)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!allowed()||!isActive)return@withContext
+            appToken=UUID.randomUUID().toString().replace("-","")
+            requestFft.set(false)
+            try{
+                val response=request("/app/session","action=start",authenticated,{allowed()&&isActive})
+                if(response.code==404){
+                    appViewStatus="Live-FFT und App-Ansicht brauchen die neue Galaxy OS Firmware."
+                    appToken=null
+                }else if(response.code==409){
+                    appViewStatus="App-Ansicht momentan nicht verfügbar. Lokales Menü oder aktive Sitzung prüfen."
+                    appToken=null
+                }else{
+                    require(response.code==200)
+                    val value=JSONObject(response.body)
+                    require(value.getInt("version")==1&&value.getBoolean("active"))
+                    ensureActive()
+                    appViewActive=true;appViewStatus="Mini · CONNECTED-Ansicht aktiv"
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){
+                // If acceptance was lost, do not renew; the device lease expires.
+                appViewActive=false;appToken=null
+                appViewStatus="App-Ansicht nicht bestätigt. Radio-Steuerung bleibt separat verfügbar."
+            }
+        }
+    }
+    suspend fun stopAppView()=mutex.withLock{
+        withContext(Dispatchers.IO){
+            requestFft.set(false)
+            try{
+                if(appToken!=null)request("/app/session","action=stop",authenticated)
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){/* bounded lease ends itself */}
+            finally{appViewActive=false;appToken=null}
+        }
+    }
+    suspend fun readWaterfall():LiveWaterfallBatch?=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!appViewActive||!requestFft.get()||!isActive)return@withContext null
+            val response=request("/app/waterfall.json",sendCredentials=authenticated,
+                allowed={isActive&&requestFft.get()&&appViewActive})
+            if(response.code==429)return@withContext null
+            if(response.code==409){
+                appViewActive=false;appToken=null;requestFft.set(false)
+                appViewStatus="Lokales Layout wiederhergestellt. Neu verbinden für App-Ansicht."
+                throw GalaxyLocalError(appViewStatus)
+            }
+            if(response.code!=200)throw GalaxyLocalError("Live-FFT nicht verfügbar (HTTP ${response.code}).")
+            val j=JSONObject(response.body)
+            require(j.getInt("version")==1)
+            if(!j.getBoolean("ready"))return@withContext null
+            require(j.getInt("bins")==256&&j.getInt("sample_rate")==4000&&j.getInt("fft_size")==512)
+            val mode=GalaxyMode.fromWire(j.getInt("mode"))?:error("Ungültiger FFT-Modus")
+            LiveWaterfallBatch.fromHex(j.getLong("epoch"),j.getLong("generation"),j.getLong("hz"),mode,j.getInt("rows"),j.getString("data"))
         }
     }
     suspend fun control(command:GalaxyCommand,startAllowed:()->Boolean,allowed:()->Boolean):GalaxyRadioState=mutex.withLock{

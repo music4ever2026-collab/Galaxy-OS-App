@@ -201,7 +201,8 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 }
 
 @Composable
-internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null) {
+internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
+    waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {
@@ -218,11 +219,12 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
         }
         item {
             CockpitCard(selected?.mode ?: "LIVE-WATERFALL") {
-                LcdFrequency(live?.let{GalaxyControlMath.label(it.hz,it.mode)},live?.mode?.unit)
-                EmptySignalPlot("Warte auf echte FFT-Daten",260)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                    Text("Audio-Spektrum",color=Muted);Text(if(live!=null)"Noch kein FFT-Datenstrom" else "Nicht verbunden",color=Muted)
-                }
+                LcdFrequency(waterfall?.let{GalaxyControlMath.label(it.hz,it.mode)}?:live?.let{GalaxyControlMath.label(it.hz,it.mode)},waterfall?.mode?.unit?:live?.mode?.unit)
+                LiveAudioWaterfall(waterfall,waterfallStatus.ifBlank{
+                    if(appViewActive)"Warte auf echte FFT-Daten" else if(live!=null)"Neue Firmware / App-Ansicht erforderlich" else "Nicht verbunden"
+                })
+                Text("Audio-FFT · 0–2 kHz · relative Intensität",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Text("Der ATS Mini liefert echte Audio-Messzeilen. Decoderstart und dekodierte Daten folgen separat.",color=Muted,style=MaterialTheme.typography.bodySmall)
             }
         }
         item {

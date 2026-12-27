@@ -2,13 +2,13 @@
 
 Eigenständige Android-Begleit-App für die Empfangsdecoder von [Galaxy OS](https://github.com/firetvstick2k2-afk/Galaxy-OS) auf dem ATS Mini.
 
-**Entwicklungsstand 0.1.3 (Spektrum-Preview):** Radio-, Dekoder- und Map-Reiter mit lokaler Anbindung an Galaxy OS 1.1; bestätigte Abstimmung, Modulation, Schritt und Lautstärke nach ausdrücklicher Freigabe. Benannte Speicher, Geräteinformationen sowie UKW- und Allband-Spektrumscanner über die vorhandenen Web-Endpunkte. Live-FFT und Decoder-Datenstrom folgen getrennt. Kurzwellenfreunde bleibt das separate Radio-, DX- und Logbuch-Cockpit.
+**Entwicklungsstand 0.1.4 (Live-Audio-FFT-Preview):** Radio-, Dekoder- und Map-Reiter mit lokaler Anbindung an Galaxy OS 1.1; bestätigte Abstimmung, Modulation, Schritt und Lautstärke nach ausdrücklicher Freigabe. Benannte Speicher, Geräteinformationen sowie UKW- und Allband-Spektrumscanner über die vorhandenen Web-Endpunkte. Mit neuer Galaxy-OS-Entwicklungsfirmware: automatisch verbundene, versteckte CONNECTED-Ansicht und echte Live-Audio-FFT im Dekoder-Reiter. Dekodierte Daten und automatischer Decoderstart folgen getrennt. Kurzwellenfreunde bleibt das separate Radio-, DX- und Logbuch-Cockpit.
 
 ## Ziel
 
 - Empfang, Dekodierung und Ton bleiben auf dem ATS Mini.
-- Die App zeigt reale Decoderergebnisse und das Live-Spektrum; Bedienung später über eine lokale, ausdrücklich aktivierte Sitzung.
-- Bei einer Remote-Decoder-Sitzung soll das Gerät auf eine sparsame Statusansicht wechseln und bei Trennung den bisherigen Zustand wiederherstellen.
+- Die App zeigt zunächst reale Audio-FFT-Zeilen; echte Decoderergebnisse und Decodersteuerung folgen über eine lokale Sitzung.
+- Beim Verbinden mit kompatibler Firmware wechselt das Gerät in eine sparsame, nicht auswählbare CONNECTED-Ansicht; das vorherige Layout kehrt bei Trennung zurück.
 - Keine Cloud-Verbindung, keine Sendeoption und keine Hardwaremodifikation.
 
 ## Entwicklung
@@ -18,7 +18,7 @@ Arbeitsbranch: `development`. Main nur nach ausdrücklicher Freigabe. Das erste 
 ## Cockpit
 
 - **Radio:** analoges RSSI-Zeigerinstrument, Dot-Matrix-LCD, ein VFO, Frequenz-/Modusvorgabe, Speicher, die 40 Web-Frequenzreferenzen, UKW-/Allband-Scanner und Geräteinfos. Echte Frequenz, Empfangspegel, Band, Betriebsart, Stereo, RDS/Radiotext, PTY, SNR und Lautstärke aus der bestehenden Webschnittstelle; Analogzeiger mit schneller, weicher 240-ms-Bewegung und einzelnen LCD-Dezimalpunkten; Radio-Steuerung separat freigebbar, echte RSSI-Spektrum-Messungen mit antippbaren Messpunkten und Signalspitzen.
-- **Dekoder:** Scrollbares Frequenz-Dropdown mit 16 Decoder-Kategorien und 152 tatsächlichen Decoder-Presets der Firmware #231 inklusive Untermodi und BFO. Großer Waterfall-Platzhalter und Bereich für reale dekodierte Daten.
+- **Dekoder:** Scrollbares Frequenz-Dropdown mit 16 Decoder-Kategorien und 152 tatsächlichen Decoder-Presets der Firmware #231 inklusive Untermodi und BFO. Großes Live-Audio-Spektrum und Waterfall mit echten 256 FFT-Bins (neue Firmware); dekodierte Daten bleiben bis zur gesonderten Anbindung leer.
 - **Map:** echte Natural-Earth-Küstenkarte offline, Welt/Europa, vorbereitete Stations-/Entfernungsdarstellung ohne erfundene Standorte.
 
 ## Android-Grundgerüst
@@ -42,7 +42,7 @@ Preview #4 ist am tatsächlichen ATS Mini live bestätigt. Preview #5 ist vom Nu
 - Mit dem ATS Mini verbinden und im Radio-Reiter den Schalter **ATS Mini-Fernsteuerung** einschalten.
 - Frequenz mit Punkt und Betriebsart vorgeben, dann **Frequenz einstellen**. Step übernimmt die am ATS Mini konfigurierte Schrittweite.
 - Lautstärkeregler sendet genau einen gewählten Wert bei Loslassen. Die tatsächliche Lautstärke wird erst nach Rückmeldung angezeigt.
-- Bei Fehler oder fehlender Rückmeldung wird die Freigabe beendet; kein automatischer erneuter Befehl. Decoder-Fernsteuerung und Live-FFT bleiben offen.
+- Bei Fehler oder fehlender Rückmeldung wird die Freigabe beendet; kein automatischer erneuter Befehl. Decoder-Fernsteuerung bleibt offen; Live-Audio-FFT benötigt die passende neue Firmware.
 
 ### Speicher und Spektrum
 - Im Senderspeicher die benannten Einträge vom Mini lesen. Bei freigegebener Fernsteuerung führt ein Tipp auf einen Eintrag zur bestätigten Abstimmung; keine Speicheränderung.
@@ -50,4 +50,9 @@ Preview #4 ist am tatsächlichen ATS Mini live bestätigt. Preview #5 ist vom Nu
 - UKW-Spektrumscanner: Bereich im 100-kHz-Raster. Allband: AM, USB oder LSB, bis 1000 kHz Spanne mit 5–1000 kHz Schrittweite. Start bewusst auslösen, abschließende echte RSSI-/SNR-Messpunkte abwarten; gelbe Punkte markieren lokale Signalspitzen, keine Senderidentifizierung. Antippen stimmt auf einen vorhandenen Messpunkt ab. Fehlende Messpunkte werden nicht ergänzt.
 - Die Firmware restauriert nach erfolgreichem Sweep den ursprünglichen Empfang. Die App hat keine Remote-Stoppfunktion: **Anzeige beenden** stoppt das Abfragen, nicht den möglichen laufenden Scan am Gerät. Bei Bedarf direkt am Mini abbrechen.
 - Geräteinfos nur auf ausdrücklichen Abruf; Original-Webcontroller öffnet die bestätigte lokale IP. Konfiguration/OTA/Patches dort belassen. Keine neue Firmware, keine weiteren Berechtigungen.
-- Ein Frequenzbereichs-Sweep ist **kein Echtzeit-Audio-FFT/Waterfall**. Echte laufende FFT-Daten und Decoderergebnisse bleiben ein separates Paket.
+- Ein Frequenzbereichs-Sweep ist **kein Echtzeit-Audio-FFT/Waterfall**. Laufende Audio-FFT separat im Decoder-Reiter; Decoderergebnisse später.
+
+
+### Remote-Ansicht und Live-Audio-Waterfall
+Mit der dazugehörigen neuen Galaxy OS Dev-Firmware (nicht unveränderte 1.1) erscheint nach **Verbinden** automatisch auf dem Mini die schlichte CONNECTED-Ansicht. Sie ist nicht als lokales Layout auswählbar. Im Radio- und Map-Reiter bleibt die rechenintensive Audio-FFT des Remote-Views aus; im Dekoder-Reiter fordert die App vorhandene Audio-Waterfall-Zeilen an. Der Mini spielt weiterhin seinen normalen Ton. Der große Verlauf auf dem Handy verwendet ausschließlich echte relative FFT-Intensität (0–2 kHz Audio, keine HF-Bandbreite und keine kalibrierten dBµV). Keine Roh-Audioübertragung, kein künstliches Spektrum und kein neuer Decoderbetrieb.
+Trennen, App-Hintergrund, Bedienung am Encoder oder 12 Sekunden ohne berechtigten Kontakt beenden die Anzeige am Mini. Die gespeicherte lokale Layoutwahl und Helligkeit bleiben unverändert. Kein automatischer Wiederstart nach lokaler Übernahme. Der vorherige Radio-Steuerungsschalter bleibt separat; im alten Firmwarestand sind Radio/Speicher/Scanner weiterhin verfügbar, die neue Ansicht und FFT jedoch nicht.
