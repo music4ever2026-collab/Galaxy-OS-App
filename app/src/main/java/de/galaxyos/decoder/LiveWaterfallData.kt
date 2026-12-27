@@ -22,17 +22,25 @@ internal data class LiveWaterfallBatch(
     }
 }
 
-/** Chronological real rows only. Duplicate batches ignored, gaps/retunes reset. */
+/** Chronological measured rows. Null explicitly marks missing generations; retunes reset. */
 internal data class LiveWaterfallHistory(val epoch:Long,val generation:Long,val hz:Long,
-    val mode:GalaxyMode,val rows:List<ByteArray>){
+    val mode:GalaxyMode,val rows:List<ByteArray?>){
     companion object{const val capacity=128}
     fun append(batch:LiveWaterfallBatch):LiveWaterfallHistory{
         val same=epoch==batch.epoch&&hz==batch.hz&&mode==batch.mode&&batch.generation>=generation
         if(same&&batch.generation==generation)return this
         val delta=if(same)batch.generation-generation else Long.MAX_VALUE
-        val next=if(delta in 1L..batch.rows.size.toLong())
-            (rows+batch.rows.takeLast(delta.toInt())).takeLast(capacity)
-        else batch.rows.takeLast(capacity)
+        val next=when{
+            !same -> batch.rows.takeLast(capacity)
+            delta<=batch.rows.size.toLong() -> (rows+batch.rows.takeLast(delta.toInt())).takeLast(capacity)
+            else -> {
+                // In 400ms the Mini can produce more than 12 available rows.
+                // Keep older real rows; represent genuinely missed generations
+                // with distinct blank markers, never repeat or invent a row.
+                val missing=(delta-batch.rows.size).coerceAtMost(capacity.toLong()).toInt()
+                (rows+List<ByteArray?>(missing){null}+batch.rows).takeLast(capacity)
+            }
+        }
         return LiveWaterfallHistory(batch.epoch,batch.generation,batch.hz,batch.mode,next)
     }
 }

@@ -85,4 +85,4 @@ jobs:
           gh release create "$tag" preview/Galaxy-OS-App-Preview.apk preview/SHA256SUMS.txt preview/APK-info.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Galaxy OS App – Preview #${GITHUB_RUN_NUMBER}" \
-            --notes "Local radio control, remote presentation and live audio waterfall preview. Signed with a temporary Android debug key; not an update-compatible production release. Optional new Galaxy OS firmware companion view and live audio FFT; no decoder data streaming; existing radio functions supported with older firmware. Development commit: $GITHUB_SHA."
+            --notes "Local radio control, remote presentation and live audio waterfall preview. Signed with a temporary Android debug key; not an update-compatible production release. Remote presentation, measured waterfall history with explicit gaps and direct receive-only decoder preset tuning; no decoder data streaming; existing radio functions supported with older firmware. Development commit: $GITHUB_SHA."

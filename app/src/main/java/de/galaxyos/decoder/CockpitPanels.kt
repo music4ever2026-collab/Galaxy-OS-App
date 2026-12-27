@@ -171,11 +171,11 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
 
 /** One scrollable list with decoder headings. Preset IDs remain unchanged. */
 @Composable
-private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->Unit) {
+private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->Unit,enabled:Boolean) {
     var open by remember { mutableStateOf(false) }
     val groups = remember { decoderPresetGroups() }
     Box(Modifier.fillMaxWidth()) {
-        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick={open=true},enabled=enabled,modifier=Modifier.fillMaxWidth()) {
             Text(selected?.let{it.label+" · "+it.displayFrequency}?:"Frequenz auswählen",
                 modifier=Modifier.weight(1f))
             Text("▼")
@@ -202,23 +202,34 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 
 @Composable
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
-    waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false) {
+    waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false,
+    tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="") {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {
             CockpitCard("Decoderfrequenz") {
-                DecoderFrequencySelector(selected, onPreset)
+                DecoderFrequencySelector(selected,onPreset,enabled=!busy)
                 Text("${decoderPresets.size} Frequenzpunkte · Galaxy OS #231",color=Muted)
                 if(selected!=null) {
                     Text("Auswahl: ${selected.mode} · ${selected.modulation}",color=Cyan)
                     Text("Vorgabe: ${selected.kHz} kHz · BFO ${selected.bfoHz} Hz",color=Muted)
                     if(selected.baud!=null)Text("Baud: ${selected.baud}",color=Muted)
                 }
-                Text("Auswahl ist lokal. Automatischer Decoderstart folgt mit der Firmware-Schnittstelle.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                if(selected!=null) {
+                    val command=selected.radioTune()
+                    OutlinedButton(onClick={onPreset(selected.id)},enabled=tuneReady&&command!=null,modifier=Modifier.fillMaxWidth()){
+                        Text("Vorgabe abstimmen")
+                    }
+                    if(command==null)Text("Diese Decoderfrequenz benötigt noch die separate Firmware-Schnittstelle.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                }
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(tuneStatus.isNotBlank())Text(tuneStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
+                Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab. Decoderstart, genaue Filter und BFO-Profil folgen separat.",color=Muted,style=MaterialTheme.typography.bodySmall)
             }
         }
         item {
             CockpitCard(selected?.mode ?: "LIVE-WATERFALL") {
+                Text("Tatsächlicher Empfang",color=Muted,style=MaterialTheme.typography.labelSmall)
                 LcdFrequency(waterfall?.let{GalaxyControlMath.label(it.hz,it.mode)}?:live?.let{GalaxyControlMath.label(it.hz,it.mode)},waterfall?.mode?.unit?:live?.mode?.unit)
                 LiveAudioWaterfall(waterfall,waterfallStatus.ifBlank{
                     if(appViewActive)"Warte auf echte FFT-Daten" else if(live!=null)"Neue Firmware / App-Ansicht erforderlich" else "Nicht verbunden"

@@ -76,6 +76,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var remote by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var commandStatus by remember { mutableStateOf("") }
+    var decoderTuneStatus by remember { mutableStateOf("") }
     var operation by remember { mutableStateOf<Job?>(null) }
 
     var memories by remember { mutableStateOf<List<GalaxyMemory>?>(null) }
@@ -95,6 +96,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
     fun disarm(){
         val wasBusy=busy
+        if(wasBusy&&selectedTab==1)decoderTuneStatus="Abstimmung nicht mehr bestätigt. Am ATS Mini prüfen."
         if(activeSweep!=null)scanNotice="Scan-Anzeige beendet. Der ATS Mini kann weiter messen; bei Bedarf direkt am Radio abbrechen."
         activeSweep=null
         if(readStatus.startsWith("Lese "))readStatus="Lesen abgebrochen."
@@ -108,12 +110,20 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         controlEpoch.incrementAndGet();armed.set(true);remote=true
         commandStatus="Fernsteuerung freigegeben."
     }
-    fun sendCommand(command:GalaxyCommand):Boolean{
+    fun sendCommand(command:GalaxyCommand,decoderAction:Boolean=false):Boolean{
         val current=client?:return false
-        if(!remote||!armed.get()||busy||live==null||!fresh()||selectedTab!=0)return false
+        if(busy||live==null||!fresh())return false
+        // Explicit decoder dropdown choice authorises exactly one receive-only
+        // tune, not wider remote control or decoder start.
+        if(decoderAction){
+            if(selectedTab!=1||command !is GalaxyCommand.Tune)return false
+            controlEpoch.incrementAndGet();armed.set(true);remote=false
+            waterfall=null;waterfallStatus="Warte auf bestätigte Frequenz …"
+        }else if(!remote||!armed.get()||selectedTab!=0)return false
         val epoch=controlEpoch.get()
         fun permitted():Boolean=armed.get()&&controlEpoch.get()==epoch
         busy=true;commandStatus="Warte auf Bestätigung vom ATS Mini …"
+        if(decoderAction)decoderTuneStatus=commandStatus
         operation=scope.launch{
             try{
                 val actual=current.control(command,{permitted()&&fresh()},{permitted()})
@@ -121,18 +131,43 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 if(permitted()&&client===current){
                     live=actual;receivedAt.set(SystemClock.elapsedRealtime())
                     commandStatus="Vom ATS Mini bestätigt: "+GalaxyControlMath.label(actual.hz,actual.mode)+" "+actual.mode.unit+" · "+actual.mode.name+" · Vol "+actual.volume
+                    if(decoderAction)decoderTuneStatus=commandStatus
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(error:Exception){
                 if(permitted()&&client===current){
                     armed.set(false);remote=false
                     commandStatus=(if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültige Befehlsbestätigung.")+" Fernsteuerung aus; nicht erneut gesendet."
+                    if(decoderAction)decoderTuneStatus=commandStatus
                 }
             }finally{
-                if(controlEpoch.get()==epoch){busy=false;operation=null}
+                if(controlEpoch.get()==epoch){
+                    if(decoderAction){armed.set(false);remote=false}
+                    busy=false;operation=null
+                }
             }
         }
         return true
+    }
+
+    fun tunePreset(id:String){
+        val preset=decoderPresets.firstOrNull{it.id==id}?:return
+        presetId=id
+        val command=preset.radioTune()
+        if(command==null){
+            decoderTuneStatus="Diese Frequenz ist über die bestehende Radio-API noch nicht abstimmbar."
+            return
+        }
+        val state=live
+        if(state==null||client==null){
+            decoderTuneStatus="Nur Vorwahl. Verbinde zuerst den ATS Mini."
+            return
+        }
+        if(!busy&&fresh()&&state.hz==command.hz&&state.mode==command.mode){
+            decoderTuneStatus="ATS Mini bereits auf ${GalaxyControlMath.label(state.hz,state.mode)} ${state.mode.unit} · ${state.mode.name}"
+            return
+        }
+        if(!sendCommand(command,decoderAction=true))decoderTuneStatus="Noch nicht abgestimmt. Verbindung prüfen und erneut antippen."
     }
 
     fun startSweep(spec:GalaxySweepSpec){
@@ -217,7 +252,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         val prior=client
         prior?.setFftRequested(false)
         if(prior!=null)scope.launch{prior.stopAppView()}
-        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
+        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus="";decoderTuneStatus=""
         disarm();receivedAt.set(0L)
         discovery?.cancel();discovery=null;discovering=false
         client=null;live=null;dialog=false;askLogin=false
@@ -314,7 +349,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 val batch=current.readWaterfall()
                 ensureActive()
                 val now=SystemClock.elapsedRealtime()
-                if(batch!=null){
+                if(busy){waterfall=null;lastData=0L;delay(250);continue}
+                if(batch!=null&&live?.hz==batch.hz&&live?.mode==batch.mode){
                     val updated=mergeWaterfall(waterfall,batch)
                     if(updated!==waterfall){
                         waterfall=updated;lastData=now
@@ -352,7 +388,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     listOf("Radio", "Dekoder", "Map").forEachIndexed { index, label ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { if(index!=0)disarm();if(index!=1)client?.setFftRequested(false);selectedTab = index },
+                            onClick = { if(index!=selectedTab)disarm();if(index!=1)client?.setFftRequested(false);selectedTab = index },
                             icon = { Text(listOf("◉", "▤", "◎")[index], color = if (selectedTab == index) Cyan else Muted) },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
@@ -397,7 +433,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             fmResult=fmResult,hfResult=hfResult,activeSweep=activeSweep,scanSeconds=scanSeconds,
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
-                        1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive)
+                        1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy,busy=busy,tuneStatus=decoderTuneStatus)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }

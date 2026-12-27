@@ -12,6 +12,13 @@ data class DecoderPreset(
     val displayFrequency get() = if (bfoHz == 0) "$kHz kHz"
         else String.format(Locale.ROOT, "%.3f kHz", dialHz / 1000.0)
 }
+/** Only the supported existing receive-only tune command; no decoder, BFO
+ * profile or filter changes. Unsupported low-frequency SSB remains local. */
+internal fun DecoderPreset.radioTune():GalaxyCommand.Tune? {
+    val radioMode=runCatching{GalaxyMode.valueOf(modulation)}.getOrNull()?:return null
+    val hz=dialHz.toLong()
+    return if(GalaxyControlMath.valid(hz,radioMode))GalaxyCommand.Tune(hz,radioMode) else null
+}
 data class ReceiverBand(val id: String, val label: String, val minKHz: Int, val maxKHz: Int) {
     fun contains(p: DecoderPreset) = p.kHz in minKHz..maxKHz
 }
