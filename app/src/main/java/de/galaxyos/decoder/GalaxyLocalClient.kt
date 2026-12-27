@@ -109,8 +109,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private var verified=false
     // Explicit, fixed GET and POST allowlists; no generic URL or remote decoder control.
     private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse{
-        val readOnly=path=="/rds.json"||path=="/radio/tune-status.json"
-        val writeOnly=path=="/radio/tune"||path=="/radio/step"||path=="/radio/volume"
+        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json")
+        val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
         if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
         val route=galaxyRoute(context,ip)?:throw GalaxyLocalError("Keine direkte WLAN-/Hotspot-Verbindung zum ATS Mini.")
@@ -123,7 +123,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val headers=buildString{
                 append(if(form==null)"GET" else "POST")
                 append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
-                append("Accept: application/json\r\nCache-Control: no-store\r\n")
+                append(if(path=="/")"Accept: text/html\r\n" else "Accept: application/json\r\n")
+                append("Cache-Control: no-store\r\n")
                 if(sendCredentials){
                     val token=Base64.encodeToString("$user:$password".toByteArray(Charsets.UTF_8),Base64.NO_WRAP)
                     append("Authorization: Basic $token\r\n")
@@ -144,7 +145,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 override fun read():Int {remaining();return super.read()}
                 override fun read(b:ByteArray,off:Int,len:Int):Int {remaining();return super.read(b,off,len)}
             }
-            return GalaxyHttpWire.read(bounded.buffered())
+            return GalaxyHttpWire.read(bounded.buffered(),if(path=="/")160_000 else 16_384)
         }
     }
     private fun get(path:String):JSONObject{
@@ -225,4 +226,74 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             throw GalaxyLocalError("Keine Bestätigung vom ATS Mini. Nicht erneut gesendet.")
         }
     }
+
+    suspend fun memories():List<GalaxyMemory> = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified)throw GalaxyLocalError("Galaxy OS nicht verbunden.")
+            val rows=get("/memories.json").getJSONArray("memories")
+            require(rows.length()<=99)
+            val result=mutableListOf<GalaxyMemory>()
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val mode=runCatching{GalaxyMode.valueOf(row.getString("mode"))}.getOrNull()?:continue
+                val hz=row.getLong("freq");val slot=row.getInt("slot")
+                val name=row.getString("name").filterNot{it.isISOControl()}.trim().take(120)
+                if(slot in 0..98&&name.isNotBlank()&&GalaxyControlMath.valid(hz,mode))result+=GalaxyMemory(slot,name,hz,mode)
+            }
+            result.distinctBy{it.slot}
+        }
+    }
+    suspend fun deviceInfo():GalaxyDeviceInfo = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified)throw GalaxyLocalError("Galaxy OS nicht verbunden.")
+            val response=request("/",sendCredentials=authenticated)
+            if(response.code!=200)throw GalaxyLocalError("Geräteinfos nicht verfügbar (HTTP ${response.code}).")
+            GalaxyDeviceInfoParser.parse(response.body)?:throw GalaxyLocalError("Geräteinfos nicht erkannt.")
+        }
+    }
+    suspend fun sweep(spec:GalaxySweepSpec,startAllowed:()->Boolean,allowed:()->Boolean,
+                      onProgress:(Int)->Unit):Pair<GalaxySweepResult,GalaxyRadioState> = mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!startAllowed()||!allowed()||!isActive)throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
+            val response=request(spec.startPath,spec.form(),authenticated,{startAllowed()&&allowed()&&isActive})
+            if(response.code!=202){
+                if(response.code==409)throw GalaxyLocalError("ATS Mini beschäftigt.")
+                if(response.code==422)throw GalaxyLocalError("Scanbereich für das Gerät ungültig.")
+                throw GalaxyLocalError("Scan nicht angenommen (HTTP ${response.code}).")
+            }
+            require(!JSONObject(response.body).getBoolean("ready"))
+            // Firmware resets the selected result at acceptance; ready means restoration completed.
+            // No remote cancel endpoint or scan ID in 1.1. Never repeat a start.
+            val started=SystemClock.elapsedRealtime()
+            while(SystemClock.elapsedRealtime()-started<210_000L&&isActive&&allowed()){
+                delay(1_000)
+                if(!allowed()||!isActive)break
+                val data=get(spec.resultPath)
+                ensureActive()
+                if(!allowed())break
+                withContext(Dispatchers.Main){if(allowed())onProgress(((SystemClock.elapsedRealtime()-started)/1000).toInt())}
+                if(!data.getBoolean("ready"))continue
+                require(data.getBoolean("fm")==spec.fm&&data.getString("mode")==spec.mode.name)
+                val rows=data.getJSONArray("samples")
+                require(rows.length()<=spec.count)
+                val samples=ArrayList<GalaxySpectrumPoint>(rows.length())
+                for(i in 0 until rows.length()){
+                    val row=rows.getJSONObject(i)
+                    val f=row.getLong("f")
+                    require(f in 0L..30_000L)
+                    val hz=f*(if(spec.fm)10_000L else 1000L)
+                    val r=row.getInt("r");val snr=row.getInt("s")
+                    require(spec.accepts(hz)&&r in 0..254&&snr in 0..255)
+                    samples+=GalaxySpectrumPoint(hz,r,snr)
+                }
+                val result=GalaxySweepResult(spec,samples.sortedBy{it.hz})
+                ensureActive()
+                if(!allowed())break
+                return@withContext result to state()
+            }
+            throw GalaxyLocalError("Keine abgeschlossene Scan-Bestätigung. Gerät prüfen.")
+        }
+    }
+    fun originalControllerUrl():String? =
+        if(verified&&runCatching{galaxyRoute(context,ip)}.getOrNull()!=null)"http://$ip/" else null
 }

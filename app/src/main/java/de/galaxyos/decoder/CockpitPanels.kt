@@ -51,7 +51,11 @@ private fun <T> Selector(label: String, options: List<T>, name: (T) -> String, c
 
 @Composable
 internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, ready:Boolean,
-                        busy:Boolean,commandStatus:String,onRemote:(Boolean)->Unit,onCommand:(GalaxyCommand)->Boolean) {
+                        busy:Boolean,commandStatus:String,onRemote:(Boolean)->Unit,onCommand:(GalaxyCommand)->Boolean,
+                        readReady:Boolean,memories:List<GalaxyMemory>?,onLoadMemories:()->Unit,
+                        fmResult:GalaxySweepResult?,hfResult:GalaxySweepResult?,activeSweep:GalaxySweepSpec?,
+                        scanSeconds:Int,scanNotice:String,onScan:(GalaxySweepSpec)->Unit,onStopViewing:()->Unit,
+                        info:GalaxyDeviceInfo?,onLoadInfo:()->Unit,onOriginal:()->Unit,readStatus:String) {
     var freq by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("USB") }
     var radioBand by rememberSaveable { mutableStateOf("fw-1") }
@@ -65,6 +69,9 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
         }
     }
     LaunchedEffect(remote,busy){if(!remote||busy)volumeDraft=null}
+    fun tune(hz:Long,m:GalaxyMode){
+        if(ready&&GalaxyControlMath.valid(hz,m)&&onCommand(GalaxyCommand.Tune(hz,m)))frequencyEdited=false
+    }
     val selectedMode=GalaxyMode.valueOf(mode)
     val tuneHz=GalaxyControlMath.parse(freq,selectedMode)
     LazyColumn(
@@ -79,6 +86,7 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
                 Text("RDS / Sendername ${live?.station?.ifBlank{"—"}?:"—"}",color=Cyan)
                 Text("Radiotext ${live?.radioText?.ifBlank{"—"}?:"—"}",color=Muted)
                 Text("RSSI ${live?.rssi?.takeIf{it>=0}?.toString()?:"—"} dBµV  ·  SNR ${live?.snr?.takeIf{it>=0}?.toString()?:"—"} dB  ·  PTY ${live?.pty?.ifBlank{"—"}?:"—"}",color=Muted)
+                if(scanNotice.isNotBlank())Text(scanNotice,color=Cyan,style=MaterialTheme.typography.bodySmall)
                 if(ip!=null)Text(if(busy)"Letzter Messwert · ATS Mini $ip" else "● LIVE · ATS Mini $ip",color=Cyan,style=MaterialTheme.typography.labelMedium)
             }
         }
@@ -120,7 +128,12 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
                 if(commandStatus.isNotBlank())Text(commandStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
             }
         }
-        item { ExpandableRadioSection("Senderspeicher","Noch keine Speicher vom ATS Mini geladen.") }
+        item {
+            CockpitCard("Senderspeicher"){
+                GalaxyMemoryPanel(memories,readReady,ready,onLoadMemories,{hz,m->tune(hz,m)})
+                if(readStatus.isNotBlank())Text(readStatus,color=Muted,style=MaterialTheme.typography.bodySmall)
+            }
+        }
         item {
             var expanded by rememberSaveable { mutableStateOf(false) }
             CockpitCard("Frequenzsammlung · ${radioGuide.sumOf{it.entries.size}}") {
@@ -129,49 +142,30 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
                     Text(group.label,color=Cyan)
                     Selector("Frequenz auswählen",group.entries,{it.label+" · "+it.kHz+" kHz"},{entry -> freq=entry.kHz;mode=entry.mode;frequencyEdited=true})
                 }
-                Text("Auswahl übernimmt nur die Frequenzvorgabe oben.",color=Muted)
+                Text("Auswahl übernimmt die Frequenzvorgabe. Bei freigegebener Steuerung direkt abstimmen.",color=Muted)
+                if(expanded)OutlinedButton(onClick={tuneHz?.let{tune(it,selectedMode)}},enabled=ready&&tuneHz!=null,modifier=Modifier.fillMaxWidth()){
+                    Text("Vorgabe abstimmen"+(tuneHz?.let{" · "+GalaxyControlMath.label(it,selectedMode)+" "+selectedMode.unit}?:""))
+                }
             }
         }
-        item { ScannerPanel("UKW-Spektrumscanner",true) }
-        item { ScannerPanel("Allband-Spektrumscanner",false) }
+        item {
+            CockpitCard{
+                GalaxySweepPanel(true,ready,busy,activeSweep?.fm==true,fmResult,scanSeconds,onScan,{hz,m->tune(hz,m)},onStopViewing)
+                if(scanNotice.isNotBlank())Text(scanNotice,color=Muted,style=MaterialTheme.typography.bodySmall)
+            }
+        }
+        item {
+            CockpitCard{
+                GalaxySweepPanel(false,ready,busy,activeSweep?.fm==false,hfResult,scanSeconds,onScan,{hz,m->tune(hz,m)},onStopViewing)
+                if(scanNotice.isNotBlank())Text(scanNotice,color=Muted,style=MaterialTheme.typography.bodySmall)
+            }
+        }
         item {
             CockpitCard("Geräteinformationen") {
-                Text("Akku —  ·  UTC —")
-                Text("Firmware —  ·  WLAN / IP ${ip?:"—"}")
-                Text("Konfiguration, Speicherverwaltung, Updates und Patches verbleiben im Original-Webcontroller.",color=Muted)
-                OutlinedButton(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("Original-Webcontroller öffnen")}
+                GalaxyInfoPanel(info,readReady,onLoadInfo,onOriginal)
+                if(readStatus.isNotBlank())Text(readStatus,color=Muted,style=MaterialTheme.typography.bodySmall)
             }
         }
-    }
-}
-
-@Composable
-private fun ExpandableRadioSection(title:String,detail:String) {
-    var expanded by rememberSaveable(title) { mutableStateOf(false) }
-    CockpitCard(title) {
-        OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()){Text(if(expanded)"Einklappen ▲" else "Anzeigen ▼")}
-        if(expanded)Text(detail,color=Muted)
-    }
-}
-
-@Composable
-private fun ScannerPanel(title: String,fm: Boolean) {
-    var start by rememberSaveable { mutableStateOf("") }
-    var end by rememberSaveable { mutableStateOf("") }
-    var step by rememberSaveable { mutableStateOf(if(fm)"100" else "5") }
-    var mode by rememberSaveable { mutableStateOf(if(fm)"FM" else "AM") }
-    val unit=if(fm)"MHz" else "kHz"
-    CockpitCard(title) {
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(start,{start=it.take(12)},label={Text("Start $unit")},singleLine=true,
-                modifier=Modifier.weight(1f),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-            OutlinedTextField(end,{end=it.take(12)},label={Text("Ende $unit")},singleLine=true,
-                modifier=Modifier.weight(1f),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-        }
-        if(!fm)Selector("Modus: $mode",listOf("AM","USB","LSB"),{it},{mode=it})
-        Selector("Schrittweite: $step kHz",if(fm)listOf("100") else listOf("5","10","25","50","100","250","500","1000"),{it},{step=it})
-        Button(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("Scan starten")}
-        EmptySignalPlot("Keine Scan-Messwerte",140)
     }
 }
 

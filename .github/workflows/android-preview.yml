@@ -85,4 +85,4 @@ jobs:
           gh release create "$tag" preview/Galaxy-OS-App-Preview.apk preview/SHA256SUMS.txt preview/APK-info.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Galaxy OS App – Preview #${GITHUB_RUN_NUMBER}" \
-            --notes "Local radio control preview. Signed with a temporary Android debug key; not an update-compatible production release. Explicit local radio tune/step/volume only; no decoder streaming or firmware change. Development commit: $GITHUB_SHA."
+            --notes "Local radio control and finite spectrum scanner preview. Signed with a temporary Android debug key; not an update-compatible production release. Explicit local radio control, read-only memories/info and finite spectrum sweeps; no decoder streaming or firmware change. Development commit: $GITHUB_SHA."

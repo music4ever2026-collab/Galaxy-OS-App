@@ -1,6 +1,8 @@
 package de.galaxyos.decoder
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -76,9 +78,21 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var commandStatus by remember { mutableStateOf("") }
     var operation by remember { mutableStateOf<Job?>(null) }
 
+    var memories by remember { mutableStateOf<List<GalaxyMemory>?>(null) }
+    var info by remember { mutableStateOf<GalaxyDeviceInfo?>(null) }
+    var fmResult by remember { mutableStateOf<GalaxySweepResult?>(null) }
+    var hfResult by remember { mutableStateOf<GalaxySweepResult?>(null) }
+    var activeSweep by remember { mutableStateOf<GalaxySweepSpec?>(null) }
+    var scanSeconds by remember { mutableIntStateOf(0) }
+    var scanNotice by remember { mutableStateOf("") }
+    var readStatus by remember { mutableStateOf("") }
+
     fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
     fun disarm(){
         val wasBusy=busy
+        if(activeSweep!=null)scanNotice="Scan-Anzeige beendet. Der ATS Mini kann weiter messen; bei Bedarf direkt am Radio abbrechen."
+        activeSweep=null
+        if(readStatus.startsWith("Lese "))readStatus="Lesen abgebrochen."
         armed.set(false);controlEpoch.incrementAndGet();remote=false
         operation?.cancel();operation=null;busy=false
         commandStatus=if(wasBusy)"Fernsteuerung beendet. Ein bereits gesendeter Befehl kann am ATS Mini noch ausgeführt werden." else ""
@@ -116,10 +130,88 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         return true
     }
 
+    fun startSweep(spec:GalaxySweepSpec){
+        val current=client?:return
+        if(!remote||!armed.get()||busy||live==null||!fresh()||selectedTab!=0)return
+        val epoch=controlEpoch.get()
+        fun permitted():Boolean=armed.get()&&controlEpoch.get()==epoch
+        if(spec.fm)fmResult=null else hfResult=null
+        activeSweep=spec;scanSeconds=0;busy=true
+        scanNotice="Scan wird angefordert: ${spec.count} Messpunkte."
+        commandStatus=scanNotice
+        operation=scope.launch{
+            try{
+                val (result,actual)=current.sweep(spec,{permitted()&&fresh()},{permitted()}){seconds->
+                    if(permitted()&&client===current){
+                        scanSeconds=seconds
+                        scanNotice="Warte auf abgeschlossenen Scan · $seconds s"
+                    }
+                }
+                ensureActive()
+                if(permitted()&&client===current){
+                    if(spec.fm)fmResult=result else hfResult=result
+                    live=actual;receivedAt.set(SystemClock.elapsedRealtime())
+                    scanNotice="Scan abgeschlossen · ${result.samples.size}/${spec.count} gemeldete Messpunkte. Empfang vom ATS Mini bestätigt."
+                    commandStatus=scanNotice
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){
+                if(permitted()&&client===current){
+                    armed.set(false);remote=false
+                    val reason=if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültigen Scan-Daten."
+                    scanNotice="$reason Fernsteuerung aus. Ein gestarteter Scan kann am ATS Mini noch weiterlaufen."
+                    commandStatus=scanNotice
+                }
+            }finally{
+                if(controlEpoch.get()==epoch){activeSweep=null;busy=false;operation=null}
+            }
+        }
+    }
+
+    fun loadTools(readMemories:Boolean){
+        val current=client?:return
+        if(busy||live==null||!fresh()||selectedTab!=0)return
+        val epoch=controlEpoch.get()
+        busy=true
+        readStatus=if(readMemories)"Lese Senderspeicher …" else "Lese Geräteinformationen …"
+        if(readMemories)memories=null else info=null
+        operation=scope.launch{
+            try{
+                if(readMemories){
+                    val value=current.memories()
+                    ensureActive()
+                    if(controlEpoch.get()==epoch&&client===current){memories=value;readStatus="${value.size} benannte Speicher gelesen."}
+                }else{
+                    val value=current.deviceInfo()
+                    ensureActive()
+                    if(controlEpoch.get()==epoch&&client===current){info=value;readStatus="Geräteinformationen gelesen."}
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){
+                if(controlEpoch.get()==epoch&&client===current){
+                    readStatus=if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültigen Web-Daten empfangen."
+                }
+            }finally{
+                if(controlEpoch.get()==epoch){busy=false;operation=null}
+            }
+        }
+    }
+
+    fun openOriginal(){
+        val current=client?:return
+        if(busy||live==null||!fresh()||selectedTab!=0)return
+        val url=current.originalControllerUrl()?:return
+        disarm()
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }catch(_:Exception){readStatus="Kein Browser verfügbar."}
+    }
+
     fun disconnect(){
         disarm();receivedAt.set(0L)
         discovery?.cancel();discovery=null;discovering=false
         client=null;live=null;dialog=false;askLogin=false
+        memories=null;info=null;fmResult=null;hfResult=null;readStatus="";if(scanNotice.startsWith("Scan abgeschlossen"))scanNotice=""
         user="";password="";status=""
     }
     fun connect(){
@@ -129,6 +221,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             status="Benutzer und Passwort für die Web-Anmeldung eingeben.";return
         }
         disarm();receivedAt.set(0L)
+        memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
         live=null;status="Verbinde …";dialog=false
         client=GalaxyLocalClient(context,ip,if(askLogin)user else "",if(askLogin)password else "")
         user="";password=""
@@ -174,6 +267,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 if(client===current){
                     disarm();receivedAt.set(0L)
                     live=null;client=null
+                    memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
                     askLogin=error is GalaxyLoginRequired
                     status=if(error is GalaxyLocalError)error.message.orEmpty()
                         else "Keine gültigen Live-Daten. WLAN und Geräte-Webserver prüfen."
@@ -225,7 +319,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("GALAXY OS", style = MaterialTheme.typography.headlineSmall)
-                            Text(when { busy -> "Decoder-App · Bestätige …"; live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
+                            Text(when { activeSweep!=null -> "Radio · Scan läuft …"; busy -> "Decoder-App · Bestätige …"; live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = { if(client!=null || discovering)disconnect() else find() },
@@ -239,7 +333,11 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     when (selectedTab) {
                         0 -> RadioPanel(live, if(live!=null) privateGalaxyIp(ipInput) else null,
                             remote=remote,ready=remote&&live!=null&&fresh()&&!busy,busy=busy,
-                            commandStatus=commandStatus,onRemote={setRemote(it)},onCommand={sendCommand(it)})
+                            commandStatus=commandStatus,onRemote={setRemote(it)},onCommand={sendCommand(it)},
+                            readReady=live!=null&&fresh()&&!busy,memories=memories,onLoadMemories={loadTools(true)},
+                            fmResult=fmResult,hfResult=hfResult,activeSweep=activeSweep,scanSeconds=scanSeconds,
+                            scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
+                            info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
