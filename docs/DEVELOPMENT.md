@@ -50,3 +50,5 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Separate Debug-ID de.galaxyos.decoder.preview; sichtbarer Preview-Appname. Temporärer Debug-Key, bewusst keine dauerhafte Release-Signatur oder Behauptung der Updatefähigkeit. Produktivsignatur separat vor regulären Builds einrichten; private Schlüssel nie im Repository.
 - [ ] Automatischen CI-Run und tatsächliche APK-Assets verifizieren. Kein Erfolg behauptet, bevor die Schritte grün sind.
 - [ ] Andre prüft alle drei Ansichten, Nadelinstrument, Punktmatrix bei Offlinezustand, Bandwahl und Frequenzliste, Waterfall-Platzhalter und Welt-/Europa-Karte. Größere Systemschrift und Erreichbarkeit der unteren Bedienelemente prüfen. Kein ATS Mini oder Firmwareflash erforderlich.
+
+- [x] #1 (52143387045) vor Gradle abgebrochen, `sdkmanager: command not found`. Bewährten SDK-Setup-Schritt aus Kurzwellenfreunde CI hinzugefügt. Kein Kotlin- oder Testbefund aus #1, keine APK. Nur Workflow und Doku verändert; erneuter automatischer Development-Run.
