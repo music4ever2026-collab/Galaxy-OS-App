@@ -35,4 +35,20 @@ class GalaxyRadioProtocolTest {
         assertTrue(runCatching{read("HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\n{}")}.isFailure)
         assertTrue(runCatching{read("HTTP/1.0 200 OK\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}")}.isFailure)
     }
+    @Test fun explicitCommandsAndFrequencyInput() {
+        assertEquals(95_400_000L,GalaxyControlMath.parse("95.40",GalaxyMode.FM))
+        assertEquals(95_400_000L,GalaxyControlMath.parse("95,40",GalaxyMode.FM))
+        assertEquals(7_074_250L,GalaxyControlMath.parse("7074.250",GalaxyMode.USB))
+        assertNull(GalaxyControlMath.parse("95.405",GalaxyMode.FM))
+        assertNull(GalaxyControlMath.parse("100.5",GalaxyMode.AM))
+        assertNull(GalaxyControlMath.parse("108.1",GalaxyMode.FM))
+        assertNull(GalaxyControlMath.parse("95.4&mode=USB",GalaxyMode.FM))
+        assertEquals("/radio/tune",GalaxyCommand.Tune(95_400_000L,GalaxyMode.FM).path)
+        assertEquals("freq=95400000&mode=FM",GalaxyCommand.Tune(95_400_000L,GalaxyMode.FM).body())
+        assertEquals("direction=up",GalaxyCommand.Step(true).body())
+        assertEquals("direction=down",GalaxyCommand.Step(false).body())
+        assertEquals("volume=63",GalaxyCommand.Volume(63).body())
+        assertTrue(runCatching{GalaxyCommand.Volume(64)}.isFailure)
+        assertTrue(runCatching{GalaxyCommand.Tune(95_405_000L,GalaxyMode.FM)}.isFailure)
+    }
 }

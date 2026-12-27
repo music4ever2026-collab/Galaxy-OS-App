@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 @Composable
 internal fun CockpitCard(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -49,10 +50,23 @@ private fun <T> Selector(label: String, options: List<T>, name: (T) -> String, c
 }
 
 @Composable
-internal fun RadioPanel(live:GalaxyRadioState?, ip:String?) {
+internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, ready:Boolean,
+                        busy:Boolean,commandStatus:String,onRemote:(Boolean)->Unit,onCommand:(GalaxyCommand)->Boolean) {
     var freq by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("USB") }
     var radioBand by rememberSaveable { mutableStateOf("fw-1") }
+    var frequencyEdited by rememberSaveable { mutableStateOf(false) }
+    var volumeDraft by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(ip){frequencyEdited=false;volumeDraft=null}
+    LaunchedEffect(live?.hz,live?.mode,frequencyEdited){
+        if(live!=null&&!frequencyEdited){
+            freq=GalaxyControlMath.label(live.hz,live.mode)
+            mode=live.mode.name
+        }
+    }
+    LaunchedEffect(remote,busy){if(!remote||busy)volumeDraft=null}
+    val selectedMode=GalaxyMode.valueOf(mode)
+    val tuneHz=GalaxyControlMath.parse(freq,selectedMode)
     LazyColumn(
         Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),
         verticalArrangement=Arrangement.spacedBy(12.dp)
@@ -65,23 +79,45 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?) {
                 Text("RDS / Sendername ${live?.station?.ifBlank{"—"}?:"—"}",color=Cyan)
                 Text("Radiotext ${live?.radioText?.ifBlank{"—"}?:"—"}",color=Muted)
                 Text("RSSI ${live?.rssi?.takeIf{it>=0}?.toString()?:"—"} dBµV  ·  SNR ${live?.snr?.takeIf{it>=0}?.toString()?:"—"} dB  ·  PTY ${live?.pty?.ifBlank{"—"}?:"—"}",color=Muted)
-                if(ip!=null)Text("● LIVE · ATS Mini $ip",color=Cyan,style=MaterialTheme.typography.labelMedium)
+                if(ip!=null)Text(if(busy)"Letzter Messwert · ATS Mini $ip" else "● LIVE · ATS Mini $ip",color=Cyan,style=MaterialTheme.typography.labelMedium)
             }
         }
         item {
             CockpitCard("Frequenz & Modulation") {
-                Selector("Band: "+(receiverBands.firstOrNull{it.id==radioBand}?.label?:"ALL"),receiverBands,{it.label+" · "+it.minKHz+"–"+it.maxKHz+" kHz"},{radioBand=it.id})
-                OutlinedTextField(freq,{freq=it.take(16)},label={Text(if(mode=="FM")"Frequenz MHz" else "Frequenz kHz")},
-                    singleLine=true,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
-                Selector("Modulation: $mode",listOf("FM","AM","USB","LSB"),{it},{mode=it})
-                Button(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("Frequenz einstellen")}
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    OutlinedButton(onClick={},enabled=false,modifier=Modifier.weight(1f)){Text("− Step")}
-                    OutlinedButton(onClick={},enabled=false,modifier=Modifier.weight(1f)){Text("+ Step")}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+                    Text("ATS Mini-Fernsteuerung",color=Cyan,modifier=Modifier.weight(1f))
+                    Switch(checked=remote,onCheckedChange=onRemote,enabled=live!=null)
                 }
-                Text("Lautstärke ${live?.volume?.toString()?:"—"} / 63")
-                Slider(value=live?.volume?.toFloat()?:0f,onValueChange={},enabled=false,valueRange=0f..63f)
-                Text("Live-Anzeige; Fernsteuerung folgt im nächsten Schritt.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Text("Nur dein lokaler ATS Mini. Befehle werden erst nach Rückmeldung als bestätigt angezeigt.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Selector("Band: "+(receiverBands.firstOrNull{it.id==radioBand}?.label?:"ALL"),receiverBands,{it.label+" · "+it.minKHz+"–"+it.maxKHz+" kHz"},{radioBand=it.id})
+                Text("Bandübersicht; die Frequenz wird erst mit dem Einstellknopf gesendet.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                OutlinedTextField(freq,{freq=it.take(16);frequencyEdited=true},label={Text(if(mode=="FM")"Frequenz MHz" else "Frequenz kHz")},
+                    singleLine=true,enabled=!busy,modifier=Modifier.fillMaxWidth(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                Selector("Modulation: $mode",listOf("FM","AM","USB","LSB"),{it},{next->
+                    if(next!=mode){
+                        if((next=="FM")!=(mode=="FM"))freq=""
+                        frequencyEdited=true
+                        mode=next
+                    }
+                })
+                Button(onClick={
+                    tuneHz?.let{ if(onCommand(GalaxyCommand.Tune(it,selectedMode)))frequencyEdited=false }
+                },enabled=ready&&tuneHz!=null,modifier=Modifier.fillMaxWidth()){Text("Frequenz einstellen")}
+                if(freq.isNotBlank()&&tuneHz==null)Text("Frequenz außerhalb des zulässigen Bereichs oder ungültige Schrittweite.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedButton(onClick={if(onCommand(GalaxyCommand.Step(false)))frequencyEdited=false},enabled=ready,modifier=Modifier.weight(1f)){Text("− Step")}
+                    OutlinedButton(onClick={if(onCommand(GalaxyCommand.Step(true)))frequencyEdited=false},enabled=ready,modifier=Modifier.weight(1f)){Text("+ Step")}
+                }
+                Text("Step verwendet die am ATS Mini eingestellte Schrittweite.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Text("Lautstärke ${live?.volume?.toString()?:"—"} / 63"+(volumeDraft?.let{" · Vorgabe ${it.roundToInt()}"}?:""))
+                Slider(value=volumeDraft?:live?.volume?.toFloat()?:0f,onValueChange={if(ready)volumeDraft=it},
+                    onValueChangeFinished={
+                        val requested=volumeDraft?.roundToInt()
+                        volumeDraft=null
+                        if(requested!=null&&requested!=live?.volume)onCommand(GalaxyCommand.Volume(requested))
+                    },enabled=ready,valueRange=0f..63f)
+                if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(commandStatus.isNotBlank())Text(commandStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
             }
         }
         item { ExpandableRadioSection("Senderspeicher","Noch keine Speicher vom ATS Mini geladen.") }
@@ -91,7 +127,7 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?) {
                 OutlinedButton(onClick={expanded=!expanded},modifier=Modifier.fillMaxWidth()){Text(if(expanded)"Einklappen ▲" else "Anzeigen ▼")}
                 if(expanded)radioGuide.forEach{ group ->
                     Text(group.label,color=Cyan)
-                    Selector("Frequenz auswählen",group.entries,{it.label+" · "+it.kHz+" kHz"},{entry -> freq=entry.kHz;mode=entry.mode})
+                    Selector("Frequenz auswählen",group.entries,{it.label+" · "+it.kHz+" kHz"},{entry -> freq=entry.kHz;mode=entry.mode;frequencyEdited=true})
                 }
                 Text("Auswahl übernimmt nur die Frequenzvorgabe oben.",color=Muted)
             }

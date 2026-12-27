@@ -107,25 +107,32 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private val mutex=Mutex()
     private var authenticated=false
     private var verified=false
-    // The preview has no write method. Only the two documented JSON GET endpoints.
-    private fun request(path:String,sendCredentials:Boolean=false):GalaxyHttpResponse{
-        require(path=="/rds.json"||path=="/radio/tune-status.json")
+    // Explicit, fixed GET and POST allowlists; no generic URL or remote decoder control.
+    private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse{
+        val readOnly=path=="/rds.json"||path=="/radio/tune-status.json"
+        val writeOnly=path=="/radio/tune"||path=="/radio/step"||path=="/radio/volume"
+        require((readOnly&&body==null)||(writeOnly&&body!=null))
+        if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
         val route=galaxyRoute(context,ip)?:throw GalaxyLocalError("Keine direkte WLAN-/Hotspot-Verbindung zum ATS Mini.")
         val socket=route.network?.socketFactory?.createSocket()?:Socket(Proxy.NO_PROXY)
         socket.use{sock->
             if(route.network==null)sock.bind(InetSocketAddress(route.local,0))
             sock.connect(InetSocketAddress(InetAddress.getByName(ip),80),1800)
             sock.soTimeout=2500
+            val form=body?.toByteArray(Charsets.US_ASCII)
             val headers=buildString{
-                append("GET $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
+                append(if(form==null)"GET" else "POST")
+                append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
                 append("Accept: application/json\r\nCache-Control: no-store\r\n")
                 if(sendCredentials){
                     val token=Base64.encodeToString("$user:$password".toByteArray(Charsets.UTF_8),Base64.NO_WRAP)
                     append("Authorization: Basic $token\r\n")
                 }
+                if(form!=null)append("Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${form.size}\r\n")
                 append("\r\n")
             }
-            sock.getOutputStream().apply{write(headers.toByteArray(Charsets.US_ASCII));flush()}
+            if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht mehr freigegeben.")
+            sock.getOutputStream().apply{write(headers.toByteArray(Charsets.US_ASCII));if(form!=null)write(form);flush()}
             // Bound the entire read, not only the gap between incoming bytes.
             val deadline=SystemClock.elapsedRealtime()+2500
             val bounded=object:java.io.FilterInputStream(sock.getInputStream()){
@@ -184,6 +191,38 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 verified=true
             }
             live
+        }
+    }
+    suspend fun control(command:GalaxyCommand,startAllowed:()->Boolean,allowed:()->Boolean):GalaxyRadioState=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!startAllowed()||!allowed()||!isActive)throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
+            val response=request(command.path,command.body(),authenticated,{startAllowed()&&allowed()&&isActive})
+            if(response.code!=202){
+                if(response.code==409)throw GalaxyLocalError("ATS Mini beschäftigt. Bitte am Radio prüfen.")
+                if(response.code==422)throw GalaxyLocalError("Frequenz oder Befehl für den aktuellen Empfängerbereich ungültig.")
+                throw GalaxyLocalError("Radio-Befehl nicht angenommen (HTTP ${response.code}).")
+            }
+            val id=JSONObject(response.body).getLong("request_id")
+            require(id in 1L..4_294_967_295L)
+            val until=SystemClock.elapsedRealtime()+18_000L
+            while(SystemClock.elapsedRealtime()<until&&isActive&&allowed()){
+                delay(400)
+                if(!allowed()||!isActive)break
+                val status=get("/radio/tune-status.json")
+                if(status.getLong("completed_id")==id){
+                    if(status.getInt("result")!=1)throw GalaxyLocalError("ATS Mini meldet fehlgeschlagenen Befehl.")
+                    ensureActive()
+                    if(!allowed())throw GalaxyLocalError("Fernsteuerung beendet, keine Bestätigung ausgewertet.")
+                    val live=state()
+                    if(command is GalaxyCommand.Tune&&(live.hz!=command.hz||live.mode!=command.mode))
+                        throw GalaxyLocalError("Radio meldet eine andere Frequenz bzw. Betriebsart.")
+                    if(command is GalaxyCommand.Volume&&live.volume!=command.value)
+                        throw GalaxyLocalError("Radio meldet eine andere Lautstärke.")
+                    return@withContext live
+                }
+                if(status.getLong("request_id")!=id)throw GalaxyLocalError("Ein anderer Radio-Befehl ist aktiv. Keine Wiederholung.")
+            }
+            throw GalaxyLocalError("Keine Bestätigung vom ATS Mini. Nicht erneut gesendet.")
         }
     }
 }

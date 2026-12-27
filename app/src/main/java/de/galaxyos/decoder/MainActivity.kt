@@ -1,6 +1,9 @@
 package de.galaxyos.decoder
 
 import android.os.Bundle
+import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
@@ -65,8 +68,56 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var client by remember { mutableStateOf<GalaxyLocalClient?>(null) }
     var live by remember { mutableStateOf<GalaxyRadioState?>(null) }
     var status by remember { mutableStateOf("") }
+    val armed = remember { AtomicBoolean(false) }
+    val controlEpoch = remember { AtomicLong(0L) }
+    val receivedAt = remember { AtomicLong(0L) }
+    var remote by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var commandStatus by remember { mutableStateOf("") }
+    var operation by remember { mutableStateOf<Job?>(null) }
+
+    fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
+    fun disarm(){
+        val wasBusy=busy
+        armed.set(false);controlEpoch.incrementAndGet();remote=false
+        operation?.cancel();operation=null;busy=false
+        commandStatus=if(wasBusy)"Fernsteuerung beendet. Ein bereits gesendeter Befehl kann am ATS Mini noch ausgeführt werden." else ""
+    }
+    fun setRemote(value:Boolean){
+        if(!value){disarm();return}
+        if(client==null||live==null||!fresh()||busy||selectedTab!=0)return
+        controlEpoch.incrementAndGet();armed.set(true);remote=true
+        commandStatus="Fernsteuerung freigegeben."
+    }
+    fun sendCommand(command:GalaxyCommand):Boolean{
+        val current=client?:return false
+        if(!remote||!armed.get()||busy||live==null||!fresh()||selectedTab!=0)return false
+        val epoch=controlEpoch.get()
+        fun permitted():Boolean=armed.get()&&controlEpoch.get()==epoch
+        busy=true;commandStatus="Warte auf Bestätigung vom ATS Mini …"
+        operation=scope.launch{
+            try{
+                val actual=current.control(command,{permitted()&&fresh()},{permitted()})
+                ensureActive()
+                if(permitted()&&client===current){
+                    live=actual;receivedAt.set(SystemClock.elapsedRealtime())
+                    commandStatus="Vom ATS Mini bestätigt: "+GalaxyControlMath.label(actual.hz,actual.mode)+" "+actual.mode.unit+" · "+actual.mode.name+" · Vol "+actual.volume
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){
+                if(permitted()&&client===current){
+                    armed.set(false);remote=false
+                    commandStatus=(if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültige Befehlsbestätigung.")+" Fernsteuerung aus; nicht erneut gesendet."
+                }
+            }finally{
+                if(controlEpoch.get()==epoch){busy=false;operation=null}
+            }
+        }
+        return true
+    }
 
     fun disconnect(){
+        disarm();receivedAt.set(0L)
         discovery?.cancel();discovery=null;discovering=false
         client=null;live=null;dialog=false;askLogin=false
         user="";password="";status=""
@@ -77,6 +128,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         if(askLogin&&(user.isBlank()||password.isBlank()||user.contains(':'))){
             status="Benutzer und Passwort für die Web-Anmeldung eingeben.";return
         }
+        disarm();receivedAt.set(0L)
         live=null;status="Verbinde …";dialog=false
         client=GalaxyLocalClient(context,ip,if(askLogin)user else "",if(askLogin)password else "")
         user="";password=""
@@ -98,25 +150,29 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     // Never leave an active polling session running in the background.
     DisposableEffect(owner){
         val observer=LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_PAUSE)disarm()
             if(event==Lifecycle.Event.ON_STOP)disconnect()
         }
         owner.lifecycle.addObserver(observer)
-        onDispose{owner.lifecycle.removeObserver(observer)}
+        onDispose{owner.lifecycle.removeObserver(observer);armed.set(false);controlEpoch.incrementAndGet();operation?.cancel()}
     }
     LaunchedEffect(client){
         val current=client?:return@LaunchedEffect
         while(isActive&&client===current){
+            if(busy){delay(250);continue}
             try{
                 val value=current.readState()
                 ensureActive()
-                if(client===current){
+                if(client===current&&!busy){
                     live=value
+                    receivedAt.set(SystemClock.elapsedRealtime())
                     askLogin=false
                     status="Galaxy OS verbunden"
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(error:Exception){
                 if(client===current){
+                    disarm();receivedAt.set(0L)
                     live=null;client=null
                     askLogin=error is GalaxyLoginRequired
                     status=if(error is GalaxyLocalError)error.message.orEmpty()
@@ -144,7 +200,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     listOf("Radio", "Dekoder", "Map").forEachIndexed { index, label ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = { if(index!=0)disarm();selectedTab = index },
                             icon = { Text(listOf("◉", "▤", "◎")[index], color = if (selectedTab == index) Cyan else Muted) },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
@@ -169,7 +225,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("GALAXY OS", style = MaterialTheme.typography.headlineSmall)
-                            Text(when { live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
+                            Text(when { busy -> "Decoder-App · Bestätige …"; live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = { if(client!=null || discovering)disconnect() else find() },
@@ -181,7 +237,9 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
-                        0 -> RadioPanel(live, if(live!=null) privateGalaxyIp(ipInput) else null)
+                        0 -> RadioPanel(live, if(live!=null) privateGalaxyIp(ipInput) else null,
+                            remote=remote,ready=remote&&live!=null&&fresh()&&!busy,busy=busy,
+                            commandStatus=commandStatus,onRemote={setRemote(it)},onCommand={sendCommand(it)})
                         1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }

@@ -14,11 +14,36 @@ internal data class GalaxyRadioState(
     val band:String,val stereo:Boolean,val rssi:Int,val snr:Int,val volume:Int
 )
 internal object GalaxyControlMath{
+    fun parse(input:String,mode:GalaxyMode):Long?{
+        val value=input.trim().replace(',','.')
+        if(!value.matches(Regex("[0-9]{1,6}(?:\\.[0-9]{1,3})?")))return null
+        val hz=runCatching{BigDecimal(value).multiply(BigDecimal(if(mode==GalaxyMode.FM)1_000_000 else 1000)).longValueExact()}.getOrNull()?:return null
+        return hz.takeIf{valid(it,mode)}
+    }
+    fun valid(hz:Long,mode:GalaxyMode)=when(mode){
+        GalaxyMode.FM -> hz in 64_000_000L..108_000_000L&&hz%10_000L==0L
+        GalaxyMode.AM -> hz in 100_000L..30_000_000L&&hz%1000L==0L
+        GalaxyMode.USB,GalaxyMode.LSB -> hz in 1_800_000L..30_000_000L
+    }
     fun label(hz:Long,mode:GalaxyMode):String{
         val divider=if(mode==GalaxyMode.FM)1_000_000 else 1000
         return if(mode==GalaxyMode.FM)String.format(Locale.US,"%.2f",hz.toDouble()/divider)
         else BigDecimal(hz).divide(BigDecimal(divider)).stripTrailingZeros().toPlainString()
     }
+}
+internal sealed class GalaxyCommand(val path:String){
+    class Tune(val hz:Long,val mode:GalaxyMode):GalaxyCommand("/radio/tune"){
+        init{require(GalaxyControlMath.valid(hz,mode))}
+        override fun body()="freq=$hz&mode=${mode.name}"
+    }
+    class Step(val up:Boolean):GalaxyCommand("/radio/step"){
+        override fun body()="direction="+if(up)"up" else "down"
+    }
+    class Volume(val value:Int):GalaxyCommand("/radio/volume"){
+        init{require(value in 0..63)}
+        override fun body()="volume=$value"
+    }
+    abstract fun body():String
 }
 /** Numeric RFC1918 addresses only; never resolve hostnames or accept a URL. */
 internal fun privateGalaxyIp(input:String):String? {

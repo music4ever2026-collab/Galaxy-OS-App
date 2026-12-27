@@ -2,6 +2,9 @@ package de.galaxyos.decoder
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +24,13 @@ import kotlin.math.*
 @Composable
 internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier, connected:Boolean = rssi!=null) {
     val valid = rssi?.takeIf { it.isFinite() && it >= 0f }
+    // Animate the pointer only; the true measured level and accessibility label stay exact.
+    // Read the animation state in Canvas's draw phase, not in composition.
+    val needle = animateFloatAsState(
+        targetValue = (valid ?: 0f).coerceIn(0f,100f),
+        animationSpec = tween(durationMillis=240,easing=FastOutSlowInEasing),
+        label = "Analog meter needle"
+    )
     Canvas(modifier.fillMaxWidth().aspectRatio(2.05f).semantics {
         contentDescription = valid?.let { "Empfangspegel $it dBµV" } ?: if(connected)"Analoges Empfangsinstrument: kein gültiger Pegel" else "Analoges Empfangsinstrument: nicht verbunden"
     }) {
@@ -64,7 +74,7 @@ internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier, conn
         drawContext.canvas.nativeCanvas.drawText("SIGNAL METER",center.x,h*.53f,paint)
         paint.typeface=Typeface.create("sans-serif-condensed",Typeface.NORMAL);paint.textSize=w*.032f
         drawContext.canvas.nativeCanvas.drawText("dBµV",center.x,h*.64f,paint)
-        val angle=start+sweep*((valid ?: 0f).coerceIn(0f,100f)/100f)
+        val angle=start+sweep*((if(valid==null)0f else needle.value).coerceIn(0f,100f)/100f)
         val tip=pos(angle,radius*.94f)
         val shadow=Offset(w*.004f,h*.009f)
         drawLine(Color.Black.copy(alpha=.28f),center+shadow,tip+shadow,strokeWidth=w*.012f,cap=StrokeCap.Round)
@@ -90,7 +100,7 @@ private val digitRows = mapOf(
     '7' to listOf("11111","00001","00010","00100","01000","01000","01000"),
     '8' to listOf("01110","10001","10001","01110","10001","10001","01110"),
     '9' to listOf("01110","10001","10001","01111","00001","00001","01110"),
-    '.' to listOf("00000","00000","00000","00000","00000","00100","00100"),
+    '.' to listOf("00000","00000","00000","00000","00000","00000","00100"),
     '-' to listOf("00000","00000","00000","11111","00000","00000","00000")
 )
 @Composable
