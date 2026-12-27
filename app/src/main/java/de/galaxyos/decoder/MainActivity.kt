@@ -1,6 +1,14 @@
 package de.galaxyos.decoder
 
 import android.os.Bundle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,15 +44,90 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MaterialTheme(colorScheme = GalaxyColors) { GalaxyCockpit() } }
+        setContent { MaterialTheme(colorScheme = GalaxyColors) { GalaxyCockpit(this@MainActivity) } }
     }
 }
 
 @Composable
-private fun GalaxyCockpit() {
+private fun GalaxyCockpit(owner:LifecycleOwner) {
     var selectedTab by rememberSaveable { mutableStateOf(0) }
     var presetId by rememberSaveable { mutableStateOf<String?>(null) }
     var europe by rememberSaveable { mutableStateOf(false) }
+    val context=LocalContext.current.applicationContext
+    val scope=rememberCoroutineScope()
+    var ipInput by rememberSaveable { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var askLogin by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(false) }
+    var discovering by remember { mutableStateOf(false) }
+    var discovery by remember { mutableStateOf<Job?>(null) }
+    var client by remember { mutableStateOf<GalaxyLocalClient?>(null) }
+    var live by remember { mutableStateOf<GalaxyRadioState?>(null) }
+    var status by remember { mutableStateOf("") }
+
+    fun disconnect(){
+        discovery?.cancel();discovery=null;discovering=false
+        client=null;live=null;dialog=false;askLogin=false
+        user="";password="";status=""
+    }
+    fun connect(){
+        val ip=privateGalaxyIp(ipInput)
+        if(ip==null){status="Bitte eine private IPv4-Adresse des ATS Mini eingeben.";return}
+        if(askLogin&&(user.isBlank()||password.isBlank()||user.contains(':'))){
+            status="Benutzer und Passwort für die Web-Anmeldung eingeben.";return
+        }
+        live=null;status="Verbinde …";dialog=false
+        client=GalaxyLocalClient(context,ip,if(askLogin)user else "",if(askLogin)password else "")
+        user="";password=""
+    }
+    fun find(){
+        if(discovering||client!=null)return
+        dialog=true;askLogin=false;user="";password=""
+        discovering=true;status="Suche Galaxy OS im eigenen WLAN …"
+        discovery=scope.launch{
+            try{
+                val found=discoverGalaxy(context)
+                if(found==null)status="Nicht gefunden. WLAN am ATS Mini aktivieren oder IP manuell eingeben."
+                else{ipInput=found;connect()}
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(_:Exception){status="Automatische Erkennung nicht verfügbar. Bitte IP eingeben."}
+            finally{discovering=false}
+        }
+    }
+    // Never leave an active polling session running in the background.
+    DisposableEffect(owner){
+        val observer=LifecycleEventObserver{_,event->
+            if(event==Lifecycle.Event.ON_STOP)disconnect()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose{owner.lifecycle.removeObserver(observer)}
+    }
+    LaunchedEffect(client){
+        val current=client?:return@LaunchedEffect
+        while(isActive&&client===current){
+            try{
+                val value=current.readState()
+                ensureActive()
+                if(client===current){
+                    live=value
+                    askLogin=false
+                    status="Galaxy OS verbunden"
+                }
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){
+                if(client===current){
+                    live=null;client=null
+                    askLogin=error is GalaxyLoginRequired
+                    status=if(error is GalaxyLocalError)error.message.orEmpty()
+                        else "Keine gültigen Live-Daten. WLAN und Geräte-Webserver prüfen."
+                    dialog=true
+                }
+                break
+            }
+            delay(2_000)
+        }
+    }
     Box(
         Modifier.fillMaxSize().background(Deep).safeDrawingPadding()
             .border(1.dp, ScreenBlue).padding(1.dp)
@@ -86,25 +169,51 @@ private fun GalaxyCockpit() {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text("GALAXY OS", style = MaterialTheme.typography.headlineSmall)
-                            Text("Decoder-App · Nicht verbunden", color = Muted, style = MaterialTheme.typography.labelMedium)
+                            Text(when { live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
                         }
-                        // Offline preview: position reserved for the real local connection action.
                         OutlinedButton(
-                            onClick = {}, enabled = false,
+                            onClick = { if(client!=null || discovering)disconnect() else find() },
                             border = androidx.compose.foundation.BorderStroke(1.dp, ScreenBlue),
                             colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = Muted),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) { Text("Verbinden") }
+                        ) { Text(if(client!=null||discovering)"Trennen" else "Verbinden") }
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (selectedTab) {
-                        0 -> RadioPanel()
-                        1 -> DecoderPanel(presetId, onPreset = { presetId = it })
+                        0 -> RadioPanel(live, if(live!=null) privateGalaxyIp(ipInput) else null)
+                        1 -> DecoderPanel(presetId, onPreset = { presetId = it }, live=live)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }
             }
         }
+    }
+    if(dialog){
+        AlertDialog(
+            onDismissRequest={disconnect()},
+            title={Text(if(askLogin)"Web-Anmeldung" else "ATS Mini verbinden",color=Cyan)},
+            text={
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement=Arrangement.spacedBy(10.dp)){
+                    Text(status.ifBlank{"Galaxy OS muss im eigenen WLAN oder Hotspot erreichbar sein."},color=Muted)
+                    OutlinedTextField(ipInput,{ipInput=it.take(15);user="";password="";askLogin=false},
+                        label={Text("Radio-IP")},singleLine=true,enabled=!discovering,modifier=Modifier.fillMaxWidth())
+                    if(discovering)LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if(askLogin){
+                        Text("Die lokale HTTP-Web-Anmeldung ist unverschlüsselt. Nur im eigenen vertrauenswürdigen WLAN verwenden.",color=Muted)
+                        OutlinedTextField(user,{user=it.take(64)},label={Text("Benutzer")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(password,{password=it.take(128)},label={Text("Passwort")},singleLine=true,
+                            visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+                    }else{
+                        OutlinedButton(onClick={find()},enabled=!discovering,modifier=Modifier.fillMaxWidth()){Text("Automatisch suchen")}
+                        Text("Bei Galaxy-OS-Setup-AP: 10.1.1.1. Beim Handy-Hotspot die am Radio angezeigte IP verwenden.",color=Muted,
+                            style=MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton={TextButton(onClick={connect()},enabled=!discovering&&privateGalaxyIp(ipInput)!=null){Text("Verbinden")}},
+            dismissButton={TextButton(onClick={disconnect()}){Text("Abbrechen")}}
+        )
     }
 }

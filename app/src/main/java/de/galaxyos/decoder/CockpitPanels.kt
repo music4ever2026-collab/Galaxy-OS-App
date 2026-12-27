@@ -49,7 +49,7 @@ private fun <T> Selector(label: String, options: List<T>, name: (T) -> String, c
 }
 
 @Composable
-internal fun RadioPanel() {
+internal fun RadioPanel(live:GalaxyRadioState?, ip:String?) {
     var freq by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("USB") }
     var radioBand by rememberSaveable { mutableStateOf("fw-1") }
@@ -59,12 +59,13 @@ internal fun RadioPanel() {
     ) {
         item {
             CockpitCard {
-                AnalogSignalMeter(null)
-                LcdFrequency(null,null)
-                Text("Band —  ·  Modus —  ·  Stereo —",color=Muted)
-                Text("RDS / Sendername —",color=Cyan)
-                Text("Radiotext —",color=Muted)
-                Text("RSSI — dBµV  ·  SNR — dB  ·  PTY —",color=Muted)
+                AnalogSignalMeter(live?.rssi?.takeIf{it>=0}?.toFloat(), connected=live!=null)
+                LcdFrequency(live?.let{GalaxyControlMath.label(it.hz,it.mode)},live?.mode?.unit)
+                Text("Band ${live?.band?.ifBlank{"—"}?:"—"}  ·  Modus ${live?.mode?.name?:"—"}  ·  ${if(live?.mode==GalaxyMode.FM)if(live?.stereo==true)"Stereo" else "Mono" else "Stereo —"}",color=Muted)
+                Text("RDS / Sendername ${live?.station?.ifBlank{"—"}?:"—"}",color=Cyan)
+                Text("Radiotext ${live?.radioText?.ifBlank{"—"}?:"—"}",color=Muted)
+                Text("RSSI ${live?.rssi?.takeIf{it>=0}?.toString()?:"—"} dBµV  ·  SNR ${live?.snr?.takeIf{it>=0}?.toString()?:"—"} dB  ·  PTY ${live?.pty?.ifBlank{"—"}?:"—"}",color=Muted)
+                if(ip!=null)Text("● LIVE · ATS Mini $ip",color=Cyan,style=MaterialTheme.typography.labelMedium)
             }
         }
         item {
@@ -78,9 +79,9 @@ internal fun RadioPanel() {
                     OutlinedButton(onClick={},enabled=false,modifier=Modifier.weight(1f)){Text("− Step")}
                     OutlinedButton(onClick={},enabled=false,modifier=Modifier.weight(1f)){Text("+ Step")}
                 }
-                Text("Lautstärke — / 63")
-                Slider(value=0f,onValueChange={},enabled=false,valueRange=0f..63f)
-                Text("Bedienung erst nach bestätigter Geräteverbindung.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Text("Lautstärke ${live?.volume?.toString()?:"—"} / 63")
+                Slider(value=live?.volume?.toFloat()?:0f,onValueChange={},enabled=false,valueRange=0f..63f)
+                Text("Live-Anzeige; Fernsteuerung folgt im nächsten Schritt.",color=Muted,style=MaterialTheme.typography.bodySmall)
             }
         }
         item { ExpandableRadioSection("Senderspeicher","Noch keine Speicher vom ATS Mini geladen.") }
@@ -100,7 +101,7 @@ internal fun RadioPanel() {
         item {
             CockpitCard("Geräteinformationen") {
                 Text("Akku —  ·  UTC —")
-                Text("Firmware —  ·  WLAN / IP —")
+                Text("Firmware —  ·  WLAN / IP ${ip?:"—"}")
                 Text("Konfiguration, Speicherverwaltung, Updates und Patches verbleiben im Original-Webcontroller.",color=Muted)
                 OutlinedButton(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("Original-Webcontroller öffnen")}
             }
@@ -170,7 +171,7 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 }
 
 @Composable
-internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit) {
+internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {
@@ -187,10 +188,10 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit) {
         }
         item {
             CockpitCard(selected?.mode ?: "LIVE-WATERFALL") {
-                LcdFrequency(null,null)
+                LcdFrequency(live?.let{GalaxyControlMath.label(it.hz,it.mode)},live?.mode?.unit)
                 EmptySignalPlot("Warte auf echte FFT-Daten",260)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-                    Text("Audio-Spektrum",color=Muted);Text("Kein Empfang",color=Muted)
+                    Text("Audio-Spektrum",color=Muted);Text(if(live!=null)"Noch kein FFT-Datenstrom" else "Nicht verbunden",color=Muted)
                 }
             }
         }

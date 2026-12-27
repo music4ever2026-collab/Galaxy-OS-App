@@ -19,10 +19,10 @@ import kotlin.math.*
 
 /** Analog-style scale displayed in actual RSSI units, not an uncalibrated S-unit conversion. */
 @Composable
-internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier) {
+internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier, connected:Boolean = rssi!=null) {
     val valid = rssi?.takeIf { it.isFinite() && it >= 0f }
     Canvas(modifier.fillMaxWidth().aspectRatio(2.05f).semantics {
-        contentDescription = valid?.let { "Empfangspegel $it dBµV" } ?: "Analoges Empfangsinstrument: nicht verbunden"
+        contentDescription = valid?.let { "Empfangspegel $it dBµV" } ?: if(connected)"Analoges Empfangsinstrument: kein gültiger Pegel" else "Analoges Empfangsinstrument: nicht verbunden"
     }) {
         val w = size.width; val h = size.height
         val corner = CornerRadius(w * .034f)
@@ -76,7 +76,7 @@ internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier) {
         drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha=.20f),Color.Transparent,Color.Transparent)),
             Offset(faceInset,faceInset),Size(fw,fh),CornerRadius(w*.014f))
     }
-    Text(valid?.let { "$it dBµV" } ?: "OFFLINE · Zeiger in Ruheposition",color=Muted,style=MaterialTheme.typography.labelMedium)
+    Text(valid?.let { "$it dBµV" } ?: if(connected)"LIVE · Kein gültiger Pegel" else "OFFLINE · Zeiger in Ruheposition",color=Muted,style=MaterialTheme.typography.labelMedium)
 }
 
 private val digitRows = mapOf(

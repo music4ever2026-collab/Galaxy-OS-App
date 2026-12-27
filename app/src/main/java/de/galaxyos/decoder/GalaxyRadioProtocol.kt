@@ -1,0 +1,98 @@
+package de.galaxyos.decoder
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.math.BigDecimal
+import java.util.Locale
+
+internal enum class GalaxyMode(val wire:Int,val unit:String){
+    FM(0,"MHz"),AM(3,"kHz"),USB(2,"kHz"),LSB(1,"kHz");
+    companion object{fun fromWire(value:Int)=entries.firstOrNull{it.wire==value}}
+}
+internal data class GalaxyRadioState(
+    val hz:Long,val mode:GalaxyMode,val station:String,val radioText:String,val pty:String,
+    val band:String,val stereo:Boolean,val rssi:Int,val snr:Int,val volume:Int
+)
+internal object GalaxyControlMath{
+    fun label(hz:Long,mode:GalaxyMode):String{
+        val divider=if(mode==GalaxyMode.FM)1_000_000 else 1000
+        return if(mode==GalaxyMode.FM)String.format(Locale.US,"%.2f",hz.toDouble()/divider)
+        else BigDecimal(hz).divide(BigDecimal(divider)).stripTrailingZeros().toPlainString()
+    }
+}
+/** Numeric RFC1918 addresses only; never resolve hostnames or accept a URL. */
+internal fun privateGalaxyIp(input:String):String? {
+    val parts=input.trim().split(".")
+    if(parts.size!=4||parts.any{!it.matches(Regex("0|[1-9][0-9]{0,2}"))})return null
+    val octets=parts.map{it.toIntOrNull()?:return null}
+    if(octets.any{it !in 0..255}||octets[3]==0||octets[3]==255)return null
+    if(octets[0]!=10 && !(octets[0]==172&&octets[1] in 16..31) &&
+        !(octets[0]==192&&octets[1]==168))return null
+    return octets.joinToString(".")
+}
+
+internal fun validLiveRadio(hz:Long,mode:GalaxyMode,volume:Int,rssi:Int,snr:Int):Boolean =
+    volume in 0..63 && rssi in -1..254 && snr in -1..255 &&
+    (if(mode==GalaxyMode.FM) hz in 64_000_000L..108_100_000L else hz in 99_000L..30_000_000L)
+
+internal data class GalaxyHttpResponse(val code:Int,val headers:Map<String,String>,val body:String)
+
+// A strictly bounded HTTP reader for the small JSON replies of the user's
+// local radio. No redirect, cookies, HTML or external URL handling.
+internal object GalaxyHttpWire{
+    private const val MAX_BODY=16_384
+    private fun line(input:InputStream):String{
+        val out=ByteArrayOutputStream()
+        while(out.size()<2048){
+            val b=input.read()
+            if(b<0)throw IllegalStateException("HTTP-Antwort unvollständig")
+            if(b==10)return out.toString(Charsets.US_ASCII.name()).trimEnd('\r')
+            out.write(b)
+        }
+        throw IllegalStateException("HTTP-Zeile zu lang")
+    }
+    private fun exact(input:InputStream,out:ByteArrayOutputStream,count:Int,limit:Int){
+        require(count in 0..(limit-out.size()))
+        val buf=ByteArray(minOf(1024,count.coerceAtLeast(1)))
+        var remaining=count
+        while(remaining>0){
+            val n=input.read(buf,0,minOf(remaining,buf.size))
+            if(n<=0)throw IllegalStateException("HTTP-Antwort unvollständig")
+            out.write(buf,0,n);remaining-=n
+        }
+    }
+    fun read(input:InputStream,limit:Int=MAX_BODY):GalaxyHttpResponse{
+        require(limit in 1..160_000)
+        val first=line(input)
+        val code=Regex("HTTP/1\\.[01] ([0-9]{3})(?: .*)?").matchEntire(first)?.groupValues?.get(1)?.toIntOrNull()
+            ?:throw IllegalStateException("Keine HTTP-Antwort")
+        val headers=linkedMapOf<String,String>()
+        var count=0
+        while(true){
+            val h=line(input)
+            if(h.isEmpty())break
+            if(++count>40)throw IllegalStateException("HTTP-Header zu groß")
+            val split=h.indexOf(':');require(split>0)
+            val key=h.substring(0,split).trim().lowercase(Locale.ROOT)
+            require(key !in headers || key !in listOf("content-length","transfer-encoding"))
+            headers[key]=h.substring(split+1).trim()
+        }
+        val out=ByteArrayOutputStream()
+        val encoding=headers["transfer-encoding"]
+        val length=headers["content-length"]
+        if(encoding!=null){
+            require(encoding.equals("chunked",ignoreCase=true)&&length==null)
+            while(true){
+                val n=line(input).substringBefore(';').trim().toIntOrNull(16)?:error("Ungültiger HTTP-Chunk")
+                if(n==0){require(line(input).isEmpty());break}
+                exact(input,out,n,limit);require(line(input).isEmpty())
+            }
+        }else if(length!=null){
+            exact(input,out,length.toIntOrNull()?:error("Ungültige HTTP-Länge"),limit)
+        }else{
+            val buf=ByteArray(1024)
+            while(true){val n=input.read(buf);if(n<0)break;if(n==0)continue;require(out.size()+n<=limit);out.write(buf,0,n)}
+        }
+        return GalaxyHttpResponse(code,headers,out.toString(Charsets.UTF_8.name()))
+    }
+}
