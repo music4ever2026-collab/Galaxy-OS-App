@@ -2,7 +2,7 @@
 
 Eigenständige Android-Begleit-App für die Empfangsdecoder von [Galaxy OS](https://github.com/firetvstick2k2-afk/Galaxy-OS) auf dem ATS Mini.
 
-**Entwicklungsstand 0.1.0:** Android-Grundgerüst; noch keine aktive Funkgeräteverbindung, keine Live-Daten und keine Fernsteuerung. Kurzwellenfreunde bleibt das separate Radio-, DX- und Logbuch-Cockpit.
+**Entwicklungsstand 0.1.0:** Android-Grundgerüst mit Radio-, Dekoder- und Map-Reitern; noch keine aktive Funkgeräteverbindung, keine Live-Daten und keine Fernsteuerung. Kurzwellenfreunde bleibt das separate Radio-, DX- und Logbuch-Cockpit.
 
 ## Ziel
 
@@ -13,7 +13,13 @@ Eigenständige Android-Begleit-App für die Empfangsdecoder von [Galaxy OS](http
 
 ## Entwicklung
 
-Arbeitsbranch: `development`. Main nur nach ausdrücklicher Freigabe. Die endgültige Gestaltung wird gemeinsam nach dem Grundgerüst festgelegt. Details, Aufgaben und Grenzen: [Entwicklungsplan](docs/DEVELOPMENT.md).
+Arbeitsbranch: `development`. Main nur nach ausdrücklicher Freigabe. Das erste Cockpit-Design ist gemeinsam festgelegt: dunkles Galaxy-OS-Design, analoges Nadelinstrument, Dot-Matrix-Frequenz und drei Reiter. Details, Aufgaben und Grenzen: [Entwicklungsplan](docs/DEVELOPMENT.md).
+
+## Cockpit
+
+- **Radio:** analoges RSSI-Zeigerinstrument, Dot-Matrix-LCD, ein VFO, Frequenz-/Modusvorgabe, Speicher, die 40 Web-Frequenzreferenzen, UKW-/Allband-Scanner und Geräteinfos. Remote-Aktionen gesperrt.
+- **Dekoder:** Bandfilter und 152 tatsächliche Decoder-Presets der Firmware #231 inklusive Untermodi und BFO. Großer Waterfall-Platzhalter und Bereich für reale dekodierte Daten.
+- **Map:** echte Natural-Earth-Küstenkarte offline, Welt/Europa, vorbereitete Stations-/Entfernungsdarstellung ohne erfundene Standorte.
 
 ## Android-Grundgerüst
 
