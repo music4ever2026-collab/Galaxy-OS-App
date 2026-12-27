@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Galaxy OS App</string>
+    <string name="development_status">Entwicklungsstand 0.1.0 • Grundgerüst</string>
+    <string name="connection_status">Nicht verbunden · lokale Schnittstelle noch in Planung</string>
+    <string name="decoder_catalog">Empfangsdecoder</string>
+    <string name="planned_detail">Diese Ansicht ist vorbereitet. Live-Daten und Bedienung folgen nach der sicheren Firmware-Anbindung.</string>
+    <string name="no_data">Keine Empfangsdaten vorhanden.</string>
+    <string name="back_to_catalog">Zurück zur Decoderliste</string>
+</resources>
