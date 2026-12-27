@@ -92,7 +92,9 @@ class GalaxyConnectionService:Service(){
                     }
                     val fft=link.fftWanted&&link.client.appViewActive
                     link.client.setFftRequested(fft)
-                    if(fft){
+                    if(fft&&link.client.ft8Status?.running==true){
+                        link.waterfall=null;link.client.readFt8Waterfall();ensureActive()
+                    }else if(fft){
                         val batch=link.client.readWaterfall();ensureActive()
                         if(GalaxyBackgroundLink.current!==link||link.foreground)continue
                         if(batch!=null&&batch.hz==link.live.hz&&batch.mode==link.live.mode){
@@ -101,7 +103,7 @@ class GalaxyConnectionService:Service(){
                         }
                         if(lastFft!=0L&&SystemClock.elapsedRealtime()-lastFft>1800L){link.waterfall=null;lastFft=0L}
                     }else{link.waterfall=null;lastFft=0L}
-                    delay(if(fft)400L else 1000L)
+                    delay(if(fft&&link.client.ft8Status?.running!=true)400L else 1000L)
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){GalaxyBackgroundLink.detach(link.client)}

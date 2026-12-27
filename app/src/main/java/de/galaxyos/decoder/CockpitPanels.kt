@@ -203,12 +203,15 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 @Composable
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
     waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false,
-    tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",foreground:Boolean=true) {
+    tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",foreground:Boolean=true,
+    ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,ft8Waterfall:Ft8Waterfall?=null,
+    ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
+    var engine by rememberSaveable{mutableStateOf("original")}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {
             CockpitCard("Decoderfrequenz") {
-                DecoderFrequencySelector(selected,onPreset,enabled=!busy)
+                DecoderFrequencySelector(selected,onPreset,enabled=!busy&&ft8State?.busy!=true)
                 Text("${decoderPresets.size} Frequenzpunkte · Galaxy OS #231",color=Muted)
                 if(selected!=null) {
                     Text("Auswahl: ${selected.mode} · ${selected.modulation}",color=Cyan)
@@ -224,25 +227,37 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                 }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(tuneStatus.isNotBlank())Text(tuneStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
-                Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab. Decoderstart, genaue Filter und BFO-Profil folgen separat.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                if(selected?.mode=="FT8"||ft8State?.busy==true){
+                    Ft8StartControls(selected,live,engine,{engine=it},ft8Supported,ft8State,busy,appViewActive,ft8Hint,onFt8)
+                    OutlinedButton(onClick=onFullscreen,enabled=ft8Supported,modifier=Modifier.fillMaxWidth()){Text("FT8 Vollbild · Querformat")}
+                }
             }
         }
         item {
             CockpitCard(selected?.mode ?: "LIVE-WATERFALL") {
                 Text("Tatsächlicher Empfang",color=Muted,style=MaterialTheme.typography.labelSmall)
                 LcdFrequency(waterfall?.let{GalaxyControlMath.label(it.hz,it.mode)}?:live?.let{GalaxyControlMath.label(it.hz,it.mode)},waterfall?.mode?.unit?:live?.mode?.unit)
-                LiveAudioWaterfall(waterfall,waterfallStatus.ifBlank{
+                if(ft8State?.running==true){
+                    Ft8DecoderWaterfall(ft8Waterfall)
+                }else {
+                    LiveAudioWaterfall(waterfall,waterfallStatus.ifBlank{
                     if(appViewActive)"Warte auf echte FFT-Daten" else if(live!=null)"Neue Firmware / App-Ansicht erforderlich" else "Nicht verbunden"
                 },foreground=foreground)
                 Text("Audio-FFT · 0–2 kHz · relative Intensität",color=Muted,style=MaterialTheme.typography.bodySmall)
-                Text("Der ATS Mini liefert echte Audio-Messzeilen. Decoderstart und dekodierte Daten folgen separat.",color=Muted,style=MaterialTheme.typography.bodySmall)
+                }
+                Text("Der ATS Mini liefert echte Messzeilen.",color=Muted,style=MaterialTheme.typography.bodySmall)
             }
         }
         item {
             CockpitCard("Dekodierte Daten") {
-                Text("Noch keine dekodierten Daten vorhanden.",color=Muted)
-                Text("Darstellung von Nachrichten, Text, Raster und Bildern passend zum Decoder.",style=MaterialTheme.typography.bodySmall,color=Muted)
-                OutlinedButton(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("Decoder stoppen")}
+                if(ft8State!=null&&(ft8State.busy||ft8State.messages.isNotEmpty())){
+                    Ft8DecodedMessages(ft8State)
+                    OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("FT8 stoppen")}
+                }else{
+                    Text("Noch keine dekodierten Daten vorhanden.",color=Muted)
+                    Text("FT8 ist der erste angebundene Decoder. Weitere Decoder folgen.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                }
             }
         }
     }

@@ -1,9 +1,10 @@
 package de.galaxyos.decoder
 
 import android.graphics.Bitmap
-import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -16,26 +17,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun LiveAudioWaterfall(history:LiveWaterfallHistory?,status:String,foreground:Boolean=true){
-    var displayed by remember{mutableStateOf<LiveWaterfallHistory?>(null)}
-    LaunchedEffect(history,foreground){
-        val target=history
-        if(target==null||!foreground){displayed=target;return@LaunchedEffect}
-        val initial=displayed
-        if(initial==null||initial.epoch!=target.epoch||initial.hz!=target.hz||initial.mode!=target.mode){displayed=target;return@LaunchedEffect}
-        val delta=target.generation-initial.generation
-        if(delta<=0||delta>32){displayed=target;return@LaunchedEffect}
-        val pace=(300L/delta).coerceIn(12L,60L)
-        while(displayed?.generation!=target.generation){
-            displayed=nextVisualRow(displayed,target)
-            if(displayed?.generation!=target.generation)delay(pace)
-        }
-    }
-    val shown=displayed
+    // One bitmap per received network batch, not per animation frame.
+    // The animation state is read inside the Canvas draw phase only.
+    val previous=remember{arrayOfNulls<LiveWaterfallHistory>(1)}
+    val shown=history
+    SideEffect{previous[0]=history}
     var showCurve by rememberSaveable{mutableStateOf(false)}
     Text(status,color=if(history!=null)Cyan else Muted,style=MaterialTheme.typography.bodySmall)
     if(shown==null||shown.rows.isEmpty()){
@@ -60,19 +56,43 @@ internal fun LiveAudioWaterfall(history:LiveWaterfallHistory?,status:String,fore
         for(i in 1 until latest.size)drawLine(Cyan,point(i-1),point(i),strokeWidth=1.5f)
     }
     val palette=remember{IntArray(256){waterfallColor(it)}}
-    val image=remember(shown){
+    data class Frame(val image:ImageBitmap,val delta:Int)
+    val frame=remember(shown){
         val width=256
-        val height=LiveWaterfallHistory.capacity
+        val capacity=LiveWaterfallHistory.capacity
+        val old=previous[0]
+        val gap=if(old!=null&&old.epoch==shown.epoch&&old.hz==shown.hz&&old.mode==shown.mode)
+            shown.generation-old.generation else 0L
+        val delta=if(gap in 1L..32L&&gap<=shown.rows.size)gap.toInt() else 0
+        val height=capacity+delta
         val pixels=IntArray(width*height){palette[0]}
-        shown.rows.asReversed().forEachIndexed{r,values->
+        val rows=if(delta>0&&old!=null)shown.rows.takeLast(delta).asReversed()+old.rows.asReversed()
+            else shown.rows.asReversed()
+        rows.take(height).forEachIndexed{r,values->
             for(b in 0 until width)pixels[r*width+b]=if(values==null)0xFF202C40.toInt() else palette[values[b].toInt() and 255]
         }
-        Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888).asImageBitmap()
+        Frame(Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888).asImageBitmap(),delta)
+    }
+    val scroll=remember { Animatable(0f) }
+    LaunchedEffect(frame,foreground){
+        if(!foreground||frame.delta==0)scroll.snapTo(0f)
+        else{
+            scroll.snapTo(frame.delta.toFloat())
+            scroll.animateTo(0f,tween(durationMillis=300,easing=LinearEasing))
+        }
     }
     val gaps=shown.rows.count{it==null}
     val received=shown.rows.size-gaps
-    Image(image,contentDescription="Audio-Wasserfall aus $received echten Messzeilen, $gaps fehlende Zeilen, neueste oben",
-        modifier=Modifier.fillMaxWidth().height(310.dp).border(1.dp,ScreenBlue),contentScale=ContentScale.FillBounds)
+    Canvas(Modifier.fillMaxWidth().height(310.dp).border(1.dp,ScreenBlue).semantics{
+        contentDescription="Audio-Wasserfall aus $received echten Messzeilen, $gaps fehlende Zeilen"
+    }){
+        if(size.width>0f&&size.height>0f){
+            val y=scroll.value.toInt().coerceIn(0,frame.delta)
+            drawImage(frame.image,srcOffset=IntOffset(0,y),srcSize=IntSize(256,LiveWaterfallHistory.capacity),
+                dstSize=IntSize(size.width.toInt().coerceAtLeast(1),size.height.toInt().coerceAtLeast(1)),
+                filterQuality=FilterQuality.None)
+        }
+    }
     Text("$received echte Zeilen"+(if(gaps>0)" · $gaps Übertragungslücken (dunkelgrau)" else ""),color=Muted,style=MaterialTheme.typography.labelSmall)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
         listOf("0","500","1000","1500","2000 Hz").forEach{Text(it,color=Muted,style=MaterialTheme.typography.labelSmall)}

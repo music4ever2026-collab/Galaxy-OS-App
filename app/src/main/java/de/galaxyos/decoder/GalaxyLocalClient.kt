@@ -111,6 +111,14 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile private var appToken:String?=null
     private val requestFft=AtomicBoolean(false)
     private val appViewAttempted=AtomicBoolean(false)
+    @Volatile var ft8Supported=false
+        private set
+    @Volatile var ft8Status:Ft8RemoteStatus?=null
+        private set
+    @Volatile var ft8Waterfall:Ft8Waterfall?=null
+        private set
+    private var ft8Checked=false
+    private var ft8StopPending=false
     @Volatile var appViewActive=false
         private set
     @Volatile var appViewStatus=""
@@ -118,8 +126,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     fun setFftRequested(value:Boolean){requestFft.set(value)}
     // Explicit, fixed GET and POST allowlists; no generic URL or remote decoder control.
     private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse{
-        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/waterfall.json")
-        val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session")
+        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/waterfall.json","/app/ft8.json","/app/ft8-waterfall.json")
+        val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session","/app/ft8")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
         if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
         val route=galaxyRoute(context,ip)?:throw GalaxyLocalError("Keine direkte WLAN-/Hotspot-Verbindung zum ATS Mini.")
@@ -158,7 +166,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 override fun read():Int {remaining();return super.read()}
                 override fun read(b:ByteArray,off:Int,len:Int):Int {remaining();return super.read(b,off,len)}
             }
-            return GalaxyHttpWire.read(bounded.buffered(),if(path=="/")160_000 else 16_384)
+            return GalaxyHttpWire.read(bounded.buffered(),when(path){"/"->160_000;"/app/ft8-waterfall.json"->28_000;else->16_384})
         }
     }
     private fun get(path:String):JSONObject{
@@ -218,6 +226,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                     appViewStatus="App-Ansicht nicht mehr bestätigt. Sie endet am Mini automatisch."
                 }
             }
+            refreshFt8()
             live
         }
     }
@@ -277,6 +286,84 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             require(j.getInt("bins")==256&&j.getInt("sample_rate")==4000&&j.getInt("fft_size")==512)
             val mode=GalaxyMode.fromWire(j.getInt("mode"))?:error("Ungültiger FFT-Modus")
             LiveWaterfallBatch.fromHex(j.getLong("epoch"),j.getLong("generation"),j.getLong("hz"),mode,j.getInt("rows"),j.getString("data"))
+        }
+    }
+    private fun refreshFt8(){
+        if(!appViewActive){
+            if(ft8Status?.busy==true)ft8Status=ft8Status?.copy(state="failed",reason="session_lost")
+            ft8Waterfall=null
+            return
+        }
+        if(ft8Checked&&(!ft8Supported||ft8Status?.busy!=true))return
+        try{
+            val response=request("/app/ft8.json",sendCredentials=authenticated)
+            if(response.code==404){ft8Checked=true;ft8Supported=false;return}
+            require(response.code==200)
+            val j=JSONObject(response.body)
+            require(j.getInt("version")==1)
+            val rows=j.getJSONArray("messages")
+            require(rows.length()<=8)
+            val lines=List(rows.length()){i->
+                val m=rows.getJSONObject(i)
+                Ft8Line(m.getString("text"),m.getString("call"),m.getString("country"),
+                    m.getDouble("snr_db"),m.getDouble("audio_hz"),m.getInt("score"),m.getInt("ldpc"),
+                    m.getString("slot_id"),m.getLong("utc"),m.getBoolean("utc_valid"),m.getDouble("offset_s"))
+            }
+            val state=j.getString("state")
+            val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
+            if(resolved=="idle"||resolved=="failed")ft8StopPending=false
+            val old=ft8Status?.messages.orEmpty()
+            ft8Status=Ft8RemoteStatus(resolved,j.getString("reason").take(40),j.getString("engine"),
+                j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
+                j.getLong("dropped_blocks"),mergeFt8Messages(old,lines))
+            ft8Checked=true;ft8Supported=true
+            if(resolved!="active")ft8Waterfall=null
+        }catch(error:Exception){
+            // Loss of an FT8 status is not a new successful start. Never
+            // repeat commands; the existing lease controls decoder cleanup.
+            if(ft8Status?.busy==true)throw GalaxyLocalError("FT8-Status nicht bestätigt. Verbindung prüfen.")
+            ft8Supported=false;ft8Checked=true
+        }
+    }
+    suspend fun startFt8(hz:Long,engine:String,allowed:()->Boolean)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            require(engine=="original"||engine=="fft")
+            require(hz in 1_800_000L..30_000_000L)
+            if(!verified||!appViewActive||!ft8Supported||ft8Status?.busy==true||!allowed()||!isActive)
+                throw GalaxyLocalError("FT8-Start nicht freigegeben.")
+            ft8Status=Ft8RemoteStatus.queued(hz,engine);ft8Waterfall=null;ft8StopPending=false
+            val response=request("/app/ft8","action=start&freq=$hz&engine=$engine",authenticated,{allowed()&&isActive&&appViewActive})
+            if(response.code!=202){
+                ft8Status=ft8Status?.copy(state="failed",reason=if(response.code==409)"receiver_busy" else "start_rejected")
+                throw GalaxyLocalError("FT8-Start nicht angenommen (HTTP ${response.code}).")
+            }
+            require(JSONObject(response.body).getString("state")=="queued")
+        }
+    }
+    suspend fun stopFt8(allowed:()->Boolean)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!appViewActive||ft8Status?.busy!=true||!allowed()||!isActive)
+                throw GalaxyLocalError("Keine aktive FT8-Sitzung.")
+            val response=request("/app/ft8","action=stop",authenticated,{allowed()&&isActive&&appViewActive})
+            if(response.code!=202)throw GalaxyLocalError("FT8-Stopp nicht bestätigt.")
+            ft8StopPending=true;ft8Status=ft8Status?.copy(state="stopping");ft8Waterfall=null
+        }
+    }
+    suspend fun readFt8Waterfall():Ft8Waterfall?=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!appViewActive||ft8Status?.running!=true||!requestFft.get()||!isActive)return@withContext null
+            val response=request("/app/ft8-waterfall.json",sendCredentials=authenticated,
+                allowed={isActive&&requestFft.get()&&appViewActive&&ft8Status?.running==true})
+            if(response.code==429||response.code==409)return@withContext null
+            if(response.code!=200)throw GalaxyLocalError("FT8-Waterfall nicht verfügbar.")
+            val j=JSONObject(response.body)
+            require(j.getInt("version")==1)
+            if(!j.getBoolean("ready"))return@withContext null
+            require(j.getInt("min_hz")==250&&j.getInt("max_hz")==1750)
+            val wf=Ft8Waterfall.decode(j.getLong("hz"),j.getInt("rows"),j.getInt("bins"),j.getString("data"))
+            require(wf.hz==ft8Status?.hz)
+            ft8Waterfall=wf
+            wf
         }
     }
     suspend fun control(command:GalaxyCommand,startAllowed:()->Boolean,allowed:()->Boolean):GalaxyRadioState=mutex.withLock{
