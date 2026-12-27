@@ -13,6 +13,21 @@ class DecoderPresetsTest {
         assertEquals(10147600,decoderPresets.first{it.mode=="HFAPRS"&&it.kHz==10148}.dialHz)
         assertTrue(presetsFor(receiverBands.first{it.id=="fw-0"}).isEmpty())
     }
+    @Test fun decoderGroupsPreserveAllPresetsAndSortFrequencies() {
+        val groups = decoderPresetGroups()
+        assertEquals(16,groups.size)
+        assertEquals(groups.map{it.first}.sorted(),groups.map{it.first})
+        val grouped = groups.flatMap{it.second}
+        assertEquals(152,grouped.size)
+        assertEquals(decoderPresets.map{it.id}.toSet(),grouped.map{it.id}.toSet())
+        for ((_,presets) in groups) {
+            assertEquals(1,presets.map{it.mode}.distinct().size)
+            assertEquals(presets.map{it.dialHz}.sorted(),presets.map{it.dialHz})
+        }
+        assertEquals(10,groups.first{it.first=="FT8"}.second.size)
+        assertEquals(8,groups.first{it.first=="FT4"}.second.size)
+        assertTrue(groups.first{it.first=="JS8"}.second.any{it.label=="JS8 CB 25"})
+    }
     @Test fun distanceAndAntimeridian() {
         assertEquals(111.195,distanceKm(GeoPoint(0.0,0.0),GeoPoint(0.0,1.0)),.01)
         assertEquals(2,greatCircle(GeoPoint(0.0,179.0),GeoPoint(0.0,-179.0)).size)

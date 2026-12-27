@@ -1,6 +1,7 @@
 package de.galaxyos.decoder
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
@@ -100,8 +101,8 @@ internal fun MapPanel(europe:Boolean,onEurope:(Boolean)->Unit,own:GeoPoint?=null
                     FilterChip(selected=!europe,onClick={onEurope(false)},label={Text("Welt")})
                     FilterChip(selected=europe,onClick={onEurope(true)},label={Text("Europa")})
                 }
-                Canvas(Modifier.fillMaxWidth().aspectRatio(1.7f)){
-                    drawRect(Color(0xFF071321))
+                Canvas(Modifier.fillMaxWidth().aspectRatio(1.7f).border(1.dp,ScreenBlue)){
+                    drawRect(Deep)
                     fun point(p:GeoPoint):Offset{val(x,y)=viewport.project(p);return Offset(x*size.width,y*size.height)}
                     clipRect {
                         land.forEach{ring->

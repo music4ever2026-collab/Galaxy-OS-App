@@ -1,5 +1,6 @@
 package de.galaxyos.decoder
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,10 +20,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun CockpitCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(Modifier.fillMaxWidth(),color=Panel,shape=MaterialTheme.shapes.medium) {
+internal fun CockpitCard(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(), color = Deep,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, ScreenBlue)
+    ) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text(title,color=Cyan,style=MaterialTheme.typography.titleMedium)
+            if (title != null) Text(title,color=Cyan,style=MaterialTheme.typography.titleMedium)
             content()
         }
     }
@@ -35,7 +40,7 @@ private fun <T> Selector(label: String, options: List<T>, name: (T) -> String, c
         OutlinedButton(onClick={open=true},enabled=options.isNotEmpty(),modifier=Modifier.fillMaxWidth()) {
             Text(label,modifier=Modifier.weight(1f)); Text("▼")
         }
-        DropdownMenu(expanded=open,onDismissRequest={open=false},modifier=Modifier.heightIn(max=360.dp)) {
+        DropdownMenu(expanded=open,onDismissRequest={open=false},modifier=Modifier.heightIn(max=360.dp).border(1.dp,ScreenBlue,MaterialTheme.shapes.extraSmall)) {
             options.forEach { option ->
                 DropdownMenuItem(text={Text(name(option))},onClick={open=false;choose(option)})
             }
@@ -53,8 +58,7 @@ internal fun RadioPanel() {
         verticalArrangement=Arrangement.spacedBy(12.dp)
     ) {
         item {
-            CockpitCard("VFO · EMPFANG") {
-                OutlinedButton(onClick={},enabled=false,modifier=Modifier.fillMaxWidth()){Text("ATS Mini verbinden")}
+            CockpitCard {
                 AnalogSignalMeter(null)
                 LcdFrequency(null,null)
                 Text("Band —  ·  Modus —  ·  Stereo —",color=Muted)
@@ -134,18 +138,45 @@ private fun ScannerPanel(title: String,fm: Boolean) {
     }
 }
 
+/** One scrollable list with decoder headings. Preset IDs remain unchanged. */
 @Composable
-internal fun DecoderPanel(bandId:String,presetId:String?,onBand:(String)->Unit,onPreset:(String)->Unit) {
-    val band=receiverBands.firstOrNull{it.id==bandId}?:receiverBands.first{it.id=="fw-1"}
-    val options=remember(band){presetsFor(band)}
-    val selected=options.firstOrNull{it.id==presetId}
+private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    val groups = remember { decoderPresetGroups() }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
+            Text(selected?.let{it.label+" · "+it.displayFrequency}?:"Frequenz auswählen",
+                modifier=Modifier.weight(1f))
+            Text("▼")
+        }
+        DropdownMenu(
+            expanded=open, onDismissRequest={open=false},
+            modifier=Modifier.heightIn(max=420.dp).border(1.dp,ScreenBlue,MaterialTheme.shapes.extraSmall)
+        ) {
+            groups.forEachIndexed { index, (category, presets) ->
+                if(index>0)HorizontalDivider(color=GridBlue)
+                Text("$category · ${presets.size}",color=Cyan,
+                    style=MaterialTheme.typography.titleSmall,
+                    modifier=Modifier.padding(horizontal=16.dp,vertical=8.dp))
+                presets.forEach { preset ->
+                    DropdownMenuItem(
+                        text={Text(preset.label+" · "+preset.displayFrequency)},
+                        onClick={open=false;onPreset(preset.id)}
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit) {
+    val selected=decoderPresets.firstOrNull{it.id==presetId}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         item {
-            CockpitCard("Band und Decoderfrequenz") {
-                Selector("Band: ${band.label}",receiverBands,{it.label+" · "+it.minKHz+"–"+it.maxKHz+" kHz"},{onBand(it.id)})
-                Text("${options.size} Decoder-Frequenzpunkte · Galaxy OS #231",color=Muted)
-                Selector(selected?.let{it.label+" · "+it.displayFrequency}?:"Frequenz auswählen",options,{it.label+" · "+it.displayFrequency},{onPreset(it.id)})
-                if(options.isEmpty())Text("Keine passenden Decoder-Presets in diesem Band.",color=Muted)
+            CockpitCard("Decoderfrequenz") {
+                DecoderFrequencySelector(selected, onPreset)
+                Text("${decoderPresets.size} Frequenzpunkte · Galaxy OS #231",color=Muted)
                 if(selected!=null) {
                     Text("Auswahl: ${selected.mode} · ${selected.modulation}",color=Cyan)
                     Text("Vorgabe: ${selected.kHz} kHz · BFO ${selected.bfoHz} Hz",color=Muted)
@@ -175,7 +206,7 @@ internal fun DecoderPanel(bandId:String,presetId:String?,onBand:(String)->Unit,o
 
 @Composable
 internal fun EmptySignalPlot(message:String,height:Int) {
-    Box(Modifier.fillMaxWidth().height(height.dp).border(1.dp,GridBlue).background(Color(0xFF020812)),
+    Box(Modifier.fillMaxWidth().height(height.dp).border(1.dp,ScreenBlue).background(Deep),
         contentAlignment=Alignment.Center){
         Canvas(Modifier.matchParentSize()){
             for(i in 1 until 10){

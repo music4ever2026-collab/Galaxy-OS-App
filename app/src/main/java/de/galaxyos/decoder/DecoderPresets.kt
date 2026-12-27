@@ -209,3 +209,18 @@ val decoderPresets = listOf(
 )
 fun presetsFor(band: ReceiverBand): List<DecoderPreset> =
     decoderPresets.filter { band.contains(it) }.sortedWith(compareBy({ it.dialHz }, { it.label }))
+
+
+/** Presentation groups, ordered by decoder name then exact dial frequency.
+ * FT8 remains one preset category: actual engine selection is a separate future action.
+ */
+internal fun decoderPresetGroups(): List<Pair<String,List<DecoderPreset>>> =
+    decoderPresets.groupBy { preset ->
+        when (preset.mode) {
+            "HFAPRS" -> "HF APRS / AX.25"
+            "FELDHELL" -> "FELD-HELL"
+            else -> preset.mode
+        }
+    }.toSortedMap().map { (name, presets) ->
+        name to presets.sortedWith(compareBy({ it.dialHz }, { it.label }))
+    }

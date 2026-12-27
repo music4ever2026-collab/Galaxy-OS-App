@@ -4,6 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -95,7 +96,7 @@ private val digitRows = mapOf(
 @Composable
 internal fun LcdFrequency(value: String?, unit: String?, modifier: Modifier = Modifier) {
     val digits = value?.takeIf { it.length in 1..10 && it.all(digitRows::containsKey) } ?: "---.---"
-    Box(modifier.fillMaxWidth().background(Color(0xFF010916)).padding(12.dp)) {
+    Box(modifier.fillMaxWidth().background(Deep).border(1.dp,ScreenBlue).padding(12.dp)) {
         Column {
             Canvas(Modifier.fillMaxWidth().height(80.dp).semantics {
                 contentDescription = if (value == null) "Frequenz unbekannt" else "$digits ${unit.orEmpty()}"

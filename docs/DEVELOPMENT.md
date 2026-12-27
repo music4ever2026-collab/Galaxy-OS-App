@@ -52,3 +52,13 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [ ] Andre prüft alle drei Ansichten, Nadelinstrument, Punktmatrix bei Offlinezustand, Bandwahl und Frequenzliste, Waterfall-Platzhalter und Welt-/Europa-Karte. Größere Systemschrift und Erreichbarkeit der unteren Bedienelemente prüfen. Kein ATS Mini oder Firmwareflash erforderlich.
 
 - [x] #1 (52143387045) vor Gradle abgebrochen, `sdkmanager: command not found`. Bewährten SDK-Setup-Schritt aus Kurzwellenfreunde CI hinzugefügt. Kein Kotlin- oder Testbefund aus #1, keine APK. Nur Workflow und Doku verändert; erneuter automatischer Development-Run.
+
+
+## Paket 1d – Designkorrekturen nach Smartphone-Preview #2 (27.12.2026)
+
+- [x] Andre hat am 27.12. um 20:05 MEZ Fotos aller drei Reiter des installierten Preview #2 gezeigt: Radio mit Analoginstrument und Dot-Matrix, Dekoder und Offline-Weltkarte. Damit visuelle Grunddarstellung auf Smartphone bestätigt; keine Funkgeräteverbindung oder Live-Daten getestet.
+- [x] Nach Nutzerwunsch 20:11 MEZ: kompakter Verbindungsknopf rechts im globalen Header; VFO-Überschrift und bisheriger großer Verbindungsknopf aus Radio entfernt. Analoginstrument steht als erstes Element ganz oben. Offline-Preview-Knopf bleibt bewusst deaktiviert; kein Verbindungsversuch.
+- [x] Einheitlicher LCD-Hintergrund #010916 in allen drei Reitern, Kopf-/Fußleiste, Karten und Dropdowns; sichtbare Rahmen #1988FF um App-Inhalt innerhalb der sicheren Systemleisten, Panels, LCD, Scan-/Waterfall-Plots und Kartenfenster. Aktive Navigation und Auswahlchips blau statt grauviolett; analoges elfenbeinfarbenes Messinstrument unverändert.
+- [x] Nur im Dekoder-Reiter die Bandwahl entfernt. Ein scrollbares Frequenz-Dropdown mit 16 Decoder-Modus-Kategorien, alphabetisch und innerhalb jeder Kategorie nach Dial-Frequenz sortiert; alle 152 unveränderten Presets inklusive BFO, JS8-CB und Untermodi erhalten. Radio-Bandwahl bleibt erhalten. FT8-Engine-Wahl folgt bei realer Anbindung.
+- [x] Statisch überprüft: ausschließlich UI/Katalog-Gruppierung, Testfall und Dokumentation; kein Firmware-Code, Netzwerkzugriff, Sende-/Fernsteuerbefehl oder Main-Änderung. Gruppierungstest ergänzt (alle 152 IDs exakt einmal, 16 Gruppen, Frequenzsortierung).
+- [ ] Automatischen Preview-CI-Run und APK prüfen; neuer Smartphone-Designtest. Temporäre Debug-Signatur weiterhin ohne Updategarantie. Erst anschließend die lokale Geräteanbindung.
