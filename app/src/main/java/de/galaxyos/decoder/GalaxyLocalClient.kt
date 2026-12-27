@@ -110,6 +110,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private var verified=false
     @Volatile private var appToken:String?=null
     private val requestFft=AtomicBoolean(false)
+    private val appViewAttempted=AtomicBoolean(false)
     @Volatile var appViewActive=false
         private set
     @Volatile var appViewStatus=""
@@ -222,7 +223,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     }
     suspend fun startAppView(allowed:()->Boolean)=mutex.withLock{
         withContext(Dispatchers.IO){
-            if(!verified||!allowed()||!isActive)return@withContext
+            if(!verified||!allowed()||!isActive||!appViewAttempted.compareAndSet(false,true))return@withContext
             appToken=UUID.randomUUID().toString().replace("-","")
             requestFft.set(false)
             try{

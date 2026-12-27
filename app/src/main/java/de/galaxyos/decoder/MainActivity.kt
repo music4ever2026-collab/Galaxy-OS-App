@@ -51,6 +51,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { MaterialTheme(colorScheme = GalaxyColors) { GalaxyCockpit(this@MainActivity) } }
     }
+    override fun onDestroy(){
+        if(isFinishing)GalaxyBackgroundLink.detach()
+        super.onDestroy()
+    }
 }
 
 @Composable
@@ -60,19 +64,23 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var europe by rememberSaveable { mutableStateOf(false) }
     val context=LocalContext.current.applicationContext
     val scope=rememberCoroutineScope()
-    var ipInput by rememberSaveable { mutableStateOf("") }
+    val adopted=remember{GalaxyBackgroundLink.current}
+    var foreground by remember{mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+    var keptLink by remember{mutableStateOf(adopted!=null)}
+    var keepNotice by remember{mutableStateOf("")}
+    var ipInput by rememberSaveable { mutableStateOf(adopted?.ip.orEmpty()) }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var askLogin by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf(false) }
     var discovering by remember { mutableStateOf(false) }
     var discovery by remember { mutableStateOf<Job?>(null) }
-    var client by remember { mutableStateOf<GalaxyLocalClient?>(null) }
-    var live by remember { mutableStateOf<GalaxyRadioState?>(null) }
+    var client by remember { mutableStateOf<GalaxyLocalClient?>(adopted?.client) }
+    var live by remember { mutableStateOf<GalaxyRadioState?>(adopted?.live) }
     var status by remember { mutableStateOf("") }
     val armed = remember { AtomicBoolean(false) }
     val controlEpoch = remember { AtomicLong(0L) }
-    val receivedAt = remember { AtomicLong(0L) }
+    val receivedAt = remember { AtomicLong(adopted?.receivedAt?:0L) }
     var remote by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var commandStatus by remember { mutableStateOf("") }
@@ -88,9 +96,9 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var scanNotice by remember { mutableStateOf("") }
     var readStatus by remember { mutableStateOf("") }
     val connectionEpoch=remember{AtomicLong(0L)}
-    var appViewActive by remember{mutableStateOf(false)}
-    var appViewStatus by remember{mutableStateOf("")}
-    var waterfall by remember{mutableStateOf<LiveWaterfallHistory?>(null)}
+    var appViewActive by remember{mutableStateOf(adopted?.client?.appViewActive==true)}
+    var appViewStatus by remember{mutableStateOf(adopted?.client?.appViewStatus.orEmpty())}
+    var waterfall by remember{mutableStateOf<LiveWaterfallHistory?>(adopted?.waterfall)}
     var waterfallStatus by remember{mutableStateOf("")}
 
     fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
@@ -250,6 +258,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     fun disconnect(){
         connectionEpoch.incrementAndGet()
         val prior=client
+        if(prior!=null)GalaxyBackgroundLink.detach(prior)
+        keptLink=false;keepNotice=""
         prior?.setFftRequested(false)
         if(prior!=null)scope.launch{prior.stopAppView()}
         appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus="";decoderTuneStatus=""
@@ -287,19 +297,43 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             finally{discovering=false}
         }
     }
-    // Never leave an active polling session running in the background.
+    // Foreground service continues local reads only when the UI is paused.
     DisposableEffect(owner){
         val observer=LifecycleEventObserver{_,event->
-            if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP)disconnect()
+            if(event==Lifecycle.Event.ON_PAUSE||event==Lifecycle.Event.ON_STOP){
+                if(foreground){
+                    foreground=false
+                    disarm()
+                    val link=GalaxyBackgroundLink.current
+                    if(link!=null&&link.client===client){
+                        live?.let{link.live=it};link.receivedAt=receivedAt.get()
+                        link.waterfall=waterfall
+                        link.fftWanted=selectedTab==1&&appViewActive
+                        link.foreground=false
+                    }else disconnect()
+                }
+            }
+            if(event==Lifecycle.Event.ON_RESUME){
+                val link=GalaxyBackgroundLink.current
+                if(link!=null&&link.client===client){
+                    link.foreground=true
+                    live=link.live;receivedAt.set(link.receivedAt)
+                    appViewActive=link.client.appViewActive;appViewStatus=link.client.appViewStatus
+                    waterfall=link.waterfall
+                }else if(keptLink&&client!=null)disconnect()
+                foreground=true
+            }
         }
         owner.lifecycle.addObserver(observer)
-        onDispose{owner.lifecycle.removeObserver(observer);armed.set(false);controlEpoch.incrementAndGet();connectionEpoch.incrementAndGet();client?.setFftRequested(false);operation?.cancel()}
+        onDispose{owner.lifecycle.removeObserver(observer);armed.set(false);controlEpoch.incrementAndGet();connectionEpoch.incrementAndGet();operation?.cancel();GalaxyBackgroundLink.current?.takeIf{it.client===client}?.foreground=false}
     }
-    LaunchedEffect(client){
+    LaunchedEffect(client,foreground){
         val current=client?:return@LaunchedEffect
+        if(!foreground)return@LaunchedEffect
         val sessionEpoch=connectionEpoch.get()
         var first=true
-        while(isActive&&client===current){
+        while(isActive&&client===current&&foreground){
+            if(keptLink&&GalaxyBackgroundLink.current?.client!==current){disconnect();break}
             if(busy){delay(250);continue}
             try{
                 val value=current.readState()
@@ -308,6 +342,10 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     first=false
                     current.startAppView{connectionEpoch.get()==sessionEpoch}
                     ensureActive()
+                    if(foreground&&GalaxyBackgroundLink.current?.client!==current){
+                        keptLink=GalaxyBackgroundLink.attach(context,current,privateGalaxyIp(ipInput)?:ipInput,value)
+                        keepNotice=if(keptLink)"" else "Hintergrundverbindung nicht verfügbar."
+                    }
                 }
                 if(appViewActive&&!current.appViewActive)disarm()
                 appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
@@ -316,12 +354,13 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     receivedAt.set(SystemClock.elapsedRealtime())
                     askLogin=false
                     status="Galaxy OS verbunden"
+                    GalaxyBackgroundLink.current?.takeIf{it.client===current}?.let{it.live=value;it.receivedAt=receivedAt.get()}
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(error:Exception){
                 if(client===current){
                     disarm();receivedAt.set(0L)
-                    connectionEpoch.incrementAndGet();current.setFftRequested(false)
+                    connectionEpoch.incrementAndGet();GalaxyBackgroundLink.detach(current);keptLink=false;keepNotice="";current.setFftRequested(false)
                     scope.launch{current.stopAppView()}
                     appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
                     live=null;client=null
@@ -336,15 +375,23 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             delay(2_000)
         }
     }
-    LaunchedEffect(client,selectedTab,appViewActive){
-        waterfall=null;waterfallStatus=""
+    LaunchedEffect(client,selectedTab,appViewActive,foreground){
         val current=client?:return@LaunchedEffect
-        if(selectedTab!=1||!appViewActive)return@LaunchedEffect
+        if(!foreground)return@LaunchedEffect
+        val link=GalaxyBackgroundLink.current?.takeIf{it.client===current}
+        if(selectedTab!=1||!appViewActive){
+            link?.fftWanted=false;link?.waterfall=null
+            waterfall=null;waterfallStatus=""
+            return@LaunchedEffect
+        }
+        link?.fftWanted=true
+        waterfall=link?.waterfall
+        waterfallStatus=""
         current.setFftRequested(true)
         waterfallStatus="Warte auf echte Audio-FFT-Zeilen …"
-        var lastData=0L
+        var lastData=if(waterfall!=null)SystemClock.elapsedRealtime() else 0L
         try{
-            while(isActive&&client===current&&current.appViewActive){
+            while(isActive&&client===current&&current.appViewActive&&foreground){
                 if(busy){delay(250);continue}
                 val batch=current.readWaterfall()
                 ensureActive()
@@ -353,12 +400,12 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 if(batch!=null&&live?.hz==batch.hz&&live?.mode==batch.mode){
                     val updated=mergeWaterfall(waterfall,batch)
                     if(updated!==waterfall){
-                        waterfall=updated;lastData=now
+                        waterfall=updated;lastData=now;link?.waterfall=updated
                         waterfallStatus="● LIVE · echte FFT-Daten"
                     }
                 }
                 if(lastData!=0L&&now-lastData>1800L){
-                    waterfall=null;lastData=0L
+                    waterfall=null;lastData=0L;link?.waterfall=null
                     waterfallStatus="Warte auf frische FFT-Daten …"
                 }
                 delay(400)
@@ -369,7 +416,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             waterfallStatus=if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültigen FFT-Daten empfangen."
             appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
         }finally{
-            current.setFftRequested(false)
+            val keep=GalaxyBackgroundLink.current?.takeIf{it.client===current}
+            current.setFftRequested(keep!=null&&!keep.foreground&&keep.fftWanted)
         }
     }
     Box(
@@ -415,6 +463,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             Text("GALAXY OS", style = MaterialTheme.typography.headlineSmall)
                             Text(when { activeSweep!=null -> "Radio · Scan läuft …"; busy -> "Decoder-App · Bestätige …"; live!=null -> "Decoder-App · LIVE"; client!=null -> "Decoder-App · Verbinde …"; else -> "Decoder-App · Nicht verbunden" }, color = if(live!=null) Cyan else Muted, style = MaterialTheme.typography.labelMedium)
                             if(appViewStatus.isNotBlank())Text(appViewStatus,color=if(appViewActive)Color(0xFF63E88B) else Muted,style=MaterialTheme.typography.labelSmall)
+                            if(keepNotice.isNotBlank())Text(keepNotice,color=Muted,style=MaterialTheme.typography.labelSmall)
                         }
                         OutlinedButton(
                             onClick = { if(client!=null || discovering)disconnect() else find() },
@@ -433,7 +482,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             fmResult=fmResult,hfResult=hfResult,activeSweep=activeSweep,scanSeconds=scanSeconds,
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
-                        1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy,busy=busy,tuneStatus=decoderTuneStatus)
+                        1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy,busy=busy,tuneStatus=decoderTuneStatus,foreground=foreground)
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }

@@ -24,8 +24,22 @@ class LiveWaterfallDataTest {
         assertEquals(12,mergeWaterfall(h,batch(gen=16,hz=95_500_000)).rows.size)
         assertEquals(12,mergeWaterfall(h,batch(gen=12,hz=95_600_000)).rows.size)
     }
+    @Test fun measuredVisualRowsAdvanceOneAtATime(){
+        val old=mergeWaterfall(null,batch())
+        val target=mergeWaterfall(old,batch(gen=28,rows=12))
+        val first=nextVisualRow(old,target)
+        assertEquals(13L,first.generation)
+        assertNull(first.rows.last())
+        var h=first
+        while(h.generation<target.generation)h=nextVisualRow(h,target)
+        assertEquals(target.rows,h.rows)
+        assertSame(target,nextVisualRow(null,target))
+        val new=mergeWaterfall(target,batch(epoch=2,gen=24,rows=24))
+        assertEquals(24,new.rows.size)
+        assertSame(new,nextVisualRow(target,new))
+    }
     @Test fun boundsAndBadHex(){
-        assertThrows(IllegalArgumentException::class.java){batch(rows=13)}
+        assertThrows(IllegalArgumentException::class.java){batch(rows=25)}
         assertThrows(IllegalArgumentException::class.java){batch(gen=2)}
         assertThrows(IllegalArgumentException::class.java){LiveWaterfallBatch.fromHex(1,1,95_400_000,GalaxyMode.FM,1,"00")}
         assertThrows(IllegalStateException::class.java){LiveWaterfallBatch.fromHex(1,1,95_400_000,GalaxyMode.FM,1,"gg".repeat(256))}

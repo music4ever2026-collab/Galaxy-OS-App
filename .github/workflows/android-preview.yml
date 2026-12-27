@@ -57,7 +57,7 @@ jobs:
           grep -F "package: name='de.galaxyos.decoder.preview'" preview/APK-info.txt
           grep -F "sdkVersion:'26'" preview/APK-info.txt
           grep -F "targetSdkVersion:'35'" preview/APK-info.txt
-          for permission in INTERNET ACCESS_NETWORK_STATE ACCESS_WIFI_STATE CHANGE_WIFI_MULTICAST_STATE; do
+          for permission in INTERNET ACCESS_NETWORK_STATE ACCESS_WIFI_STATE CHANGE_WIFI_MULTICAST_STATE FOREGROUND_SERVICE FOREGROUND_SERVICE_CONNECTED_DEVICE; do
             grep -F "uses-permission: name='android.permission.$permission'" preview/APK-info.txt
           done
           # Never request location, audio capture, storage or other dangerous permissions for LAN reads.
@@ -85,4 +85,4 @@ jobs:
           gh release create "$tag" preview/Galaxy-OS-App-Preview.apk preview/SHA256SUMS.txt preview/APK-info.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "Galaxy OS App – Preview #${GITHUB_RUN_NUMBER}" \
-            --notes "Local radio control, remote presentation and live audio waterfall preview. Signed with a temporary Android debug key; not an update-compatible production release. Remote presentation, measured waterfall history with explicit gaps and direct receive-only decoder preset tuning; no decoder data streaming; existing radio functions supported with older firmware. Development commit: $GITHUB_SHA."
+            --notes "Local radio control, remote presentation and live audio waterfall preview. Signed with a temporary Android debug key; not an update-compatible production release. Remote presentation, measured waterfall scrolling and a visible foreground connected-device service; no decoder data streaming; existing radio functions supported with older firmware. Development commit: $GITHUB_SHA."

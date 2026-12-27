@@ -6,12 +6,12 @@ internal data class LiveWaterfallBatch(
 ){
     init {
         require(epoch in 1L..4_294_967_295L && generation in 1L..4_294_967_295L)
-        require(rows.size in 1..12 && rows.size.toLong()<=generation && rows.all{it.size==256})
+        require(rows.size in 1..24 && rows.size.toLong()<=generation && rows.all{it.size==256})
         require(if(mode==GalaxyMode.FM)hz in 64_000_000L..108_100_000L else hz in 99_000L..30_000_000L)
     }
     companion object{
         fun fromHex(epoch:Long,generation:Long,hz:Long,mode:GalaxyMode,count:Int,hex:String):LiveWaterfallBatch{
-            require(count in 1..12 && hex.length==count*512)
+            require(count in 1..24 && hex.length==count*512)
             fun nibble(c:Char)=when(c){in '0'..'9'->c-'0';in 'a'..'f'->c-'a'+10;else->error("Ungültige FFT-Daten")}
             val rows=List(count){r->ByteArray(256){b->
                 val pos=r*512+b*2
@@ -57,4 +57,16 @@ internal fun waterfallColor(value:Int):Int{
     val i=(0 until stops.lastIndex).first{v<=stops[it+1]}
     fun part(a:IntArray)=a[i]+(a[i+1]-a[i])*(v-stops[i])/(stops[i+1]-stops[i])
     return (0xff shl 24) or (part(red) shl 16) or (part(green) shl 8) or part(blue)
+}
+
+/** Move at most one received generation per visual frame. No interpolation of
+ * intensity. A large discontinuity resets to the real latest window. */
+internal fun nextVisualRow(current:LiveWaterfallHistory?,target:LiveWaterfallHistory):LiveWaterfallHistory{
+    if(current==null||current.epoch!=target.epoch||current.hz!=target.hz||current.mode!=target.mode||
+       current.generation>=target.generation)return target
+    val delta=target.generation-current.generation
+    if(delta>target.rows.size||delta>32L)return target
+    val row=target.rows[target.rows.size-delta.toInt()]
+    return LiveWaterfallHistory(target.epoch,current.generation+1,target.hz,target.mode,
+        (current.rows+listOf(row)).takeLast(LiveWaterfallHistory.capacity))
 }

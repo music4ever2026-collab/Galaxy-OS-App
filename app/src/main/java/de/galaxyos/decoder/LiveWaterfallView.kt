@@ -1,6 +1,7 @@
 package de.galaxyos.decoder
 
 import android.graphics.Bitmap
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,14 +20,29 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun LiveAudioWaterfall(history:LiveWaterfallHistory?,status:String){
+internal fun LiveAudioWaterfall(history:LiveWaterfallHistory?,status:String,foreground:Boolean=true){
+    var displayed by remember{mutableStateOf<LiveWaterfallHistory?>(null)}
+    LaunchedEffect(history,foreground){
+        val target=history
+        if(target==null||!foreground){displayed=target;return@LaunchedEffect}
+        val initial=displayed
+        if(initial==null||initial.epoch!=target.epoch||initial.hz!=target.hz||initial.mode!=target.mode){displayed=target;return@LaunchedEffect}
+        val delta=target.generation-initial.generation
+        if(delta<=0||delta>32){displayed=target;return@LaunchedEffect}
+        val pace=(300L/delta).coerceIn(12L,60L)
+        while(displayed?.generation!=target.generation){
+            displayed=nextVisualRow(displayed,target)
+            if(displayed?.generation!=target.generation)delay(pace)
+        }
+    }
+    val shown=displayed
     var showCurve by rememberSaveable{mutableStateOf(false)}
     Text(status,color=if(history!=null)Cyan else Muted,style=MaterialTheme.typography.bodySmall)
-    if(history==null||history.rows.isEmpty()){
+    if(shown==null||shown.rows.isEmpty()){
         EmptySignalPlot("Keine frischen FFT-Daten",260)
         return
     }
-    val latest=history.rows.lastOrNull()?:return
+    val latest=shown.rows.lastOrNull()?:return
     OutlinedButton(onClick={showCurve=!showCurve},modifier=Modifier.fillMaxWidth()){
         Text(if(showCurve)"Spektrumkurve ausblenden" else "Spektrumkurve anzeigen")
     }
@@ -44,17 +60,17 @@ internal fun LiveAudioWaterfall(history:LiveWaterfallHistory?,status:String){
         for(i in 1 until latest.size)drawLine(Cyan,point(i-1),point(i),strokeWidth=1.5f)
     }
     val palette=remember{IntArray(256){waterfallColor(it)}}
-    val image=remember(history){
+    val image=remember(shown){
         val width=256
         val height=LiveWaterfallHistory.capacity
         val pixels=IntArray(width*height){palette[0]}
-        history.rows.asReversed().forEachIndexed{r,values->
+        shown.rows.asReversed().forEachIndexed{r,values->
             for(b in 0 until width)pixels[r*width+b]=if(values==null)0xFF202C40.toInt() else palette[values[b].toInt() and 255]
         }
         Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888).asImageBitmap()
     }
-    val gaps=history.rows.count{it==null}
-    val received=history.rows.size-gaps
+    val gaps=shown.rows.count{it==null}
+    val received=shown.rows.size-gaps
     Image(image,contentDescription="Audio-Wasserfall aus $received echten Messzeilen, $gaps fehlende Zeilen, neueste oben",
         modifier=Modifier.fillMaxWidth().height(310.dp).border(1.dp,ScreenBlue),contentScale=ContentScale.FillBounds)
     Text("$received echte Zeilen"+(if(gaps>0)" · $gaps Übertragungslücken (dunkelgrau)" else ""),color=Muted,style=MaterialTheme.typography.labelSmall)
