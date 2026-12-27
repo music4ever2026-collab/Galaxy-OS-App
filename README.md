@@ -25,4 +25,4 @@ Arbeitsbranch: `development`. Main nur nach ausdrücklicher Freigabe. Das erste 
 
 Kotlin, Jetpack Compose, Android 8.0+ (API 26), API 35, JDK 17, AGP 8.7.3, Gradle 8.9. Eigene App-ID `de.galaxyos.decoder`.
 
-Projekt in Android Studio importieren oder mit installiertem Gradle 8.9 und Android SDK 35 öffnen. Noch kein Wrapper, Workflow, Build, signierter APK oder Release eingerichtet. Builds und Tests erst nach Freigabe.
+Projekt in Android Studio importieren oder mit installiertem Gradle 8.9 und Android SDK 35 öffnen. Erster freigegebener Preview-Workflow auf development (Gradle 8.9, Unit-Tests, Debug-APK, APK-/SHA-Prüfung). Die Test-APK trägt die separate ID `de.galaxyos.decoder.preview` und eine temporäre Debug-Signatur; sie ist ausdrücklich kein offizieller oder dauerhaft updatefähiger Release. Keine Firmwareverbindung. Der Buildstatus wird erst nach tatsächlichem Run als erfolgreich dokumentiert.

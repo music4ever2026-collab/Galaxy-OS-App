@@ -1,0 +1,80 @@
+name: Galaxy OS App Preview
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'app/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: galaxy-os-app-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout exact development commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Set up Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and preview APK
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify and package debug preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          cp app/build/outputs/apk/debug/app-debug.apk preview/Galaxy-OS-App-Preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs preview/Galaxy-OS-App-Preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging preview/Galaxy-OS-App-Preview.apk > preview/APK-info.txt
+          grep -F "package: name='de.galaxyos.decoder.preview'" preview/APK-info.txt
+          grep -F "sdkVersion:'26'" preview/APK-info.txt
+          grep -F "targetSdkVersion:'35'" preview/APK-info.txt
+          if grep -Fq "uses-permission: name='android.permission.INTERNET'" preview/APK-info.txt; then
+            echo "Unexpected network permission in offline preview"; exit 1
+          fi
+          (cd preview && sha256sum Galaxy-OS-App-Preview.apk > SHA256SUMS.txt)
+          cat preview/SHA256SUMS.txt
+      - name: Upload preview artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Galaxy-OS-App-Preview-${{ github.run_number }}
+          path: preview/
+          if-no-files-found: error
+      - name: Publish development-only pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="preview-${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview tag already exists; refusing to overwrite"; exit 1
+          fi
+          gh release create "$tag" preview/Galaxy-OS-App-Preview.apk preview/SHA256SUMS.txt preview/APK-info.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Galaxy OS App – Preview #${GITHUB_RUN_NUMBER}" \
+            --notes "Offline UI preview only. Signed with a temporary Android debug key; not an update-compatible production release. No network connection or radio commands, no firmware change. Development commit: $GITHUB_SHA."
