@@ -246,3 +246,9 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Kompatibilität mit älterer Firmware über Capability, Stop/Lease/Volume wie PSK.
 - [ ] CI, echte Empfangstests, Abbruch/Verbindungsverlust, Lautstärkerückstellung, WLAN-Stabilität und Regression. Kein manueller Build gestartet.
 - [ ] Optionaler Remote-Tonregler für PSK/Olivia; weitere Decoder HF APRS, WSPR, CW, RTTY, NAVTEX, Feld-Hell, SSTV, WEFAX.
+
+## HF APRS (Dev)
+- [x] Existing HF APRS 300 Bd AX.25 USB presets and remote capability; actual latest CRC-validated packet, frame sequence, CRC errors, ADC level, tone and gaps; no fabricated SNR, offset or position.
+- [x] Portrait/fullscreen display, volume, bounded observation log with frame sequence (polling may miss packets; repeated identical packets with a new sequence are retained). No waterfall or additional permissions.
+- [ ] CI, real radio and disconnect/stop/volume/CRC tests; no manual build or hardware test started.
+- [ ] WSPR, CW, RTTY, NAVTEX, Feld-Hell, SSTV, WEFAX remain open.

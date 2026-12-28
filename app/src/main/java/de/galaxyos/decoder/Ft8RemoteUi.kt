@@ -31,7 +31,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     HorizontalDivider(color=GridBlue)
     val mode=if(state?.busy==true)state.mode else preset?.mode?:"FT8"
     Text("$mode-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
-    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
+    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
     val command=preset?.radioTune()
     val tuned=command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
     val active=state?.busy==true
@@ -44,7 +44,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("$mode starten")}
     if(!active&&!tuned)Text("Zuerst gewählte $mode-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(hint.isNotBlank())Text(hint,color=Cyan,style=MaterialTheme.typography.bodySmall)
-    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
+    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -87,13 +87,14 @@ private fun DecoderStreamCard(state:Ft8RemoteStatus){
     val stream=state.stream
     Surface(color=Deep,shape=MaterialTheme.shapes.small,border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=Modifier.fillMaxWidth()){
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text("${state.mode} · ${stream?.toneHz?:"—"} Hz · "+(if(stream?.locked==true)"Signal erkannt" else "Suche"),color=Cyan,fontWeight=FontWeight.Bold)
+            Text("${if(state.aprs)"HF APRS · 300 Bd" else state.mode} · ${stream?.toneHz?:"—"} Hz · "+(if(stream?.locked==true)"Signal erkannt" else "Suche"),color=Cyan,fontWeight=FontWeight.Bold)
             if(stream!=null){
                 val metric=stream.level?.let{"Pegel $it (ADC)"}?:stream.quality?.let{"FEC-Qualität %.1f".format(Locale.US,it)}?:"—"
-                Text("$metric · Tonabweichung "+(if(stream.locked)String.format(Locale.US,"%+.1f Hz",stream.errorHz)else "—")+" · Audio-Lücken ${state.dropped}"+(stream.overflows?.let{" · Überläufe $it"}?:""),color=Muted)
+                if(state.aprs)Text("$metric · Pakete ${stream.packetSequence?:0} · CRC-Fehler ${stream.crcErrors?:0} · Audio-Lücken ${state.dropped}",color=Muted)
+                else Text("$metric · Tonabweichung "+(if(stream.locked&&stream.errorHz!=null)String.format(Locale.US,"%+.1f Hz",stream.errorHz)else "—")+" · Audio-Lücken ${state.dropped}"+(stream.overflows?.let{" · Überläufe $it"}?:""),color=Muted)
             }
             Text(stream?.text?.takeIf{it.isNotBlank()}?:"Warte auf dekodierten ${state.mode}-Text …",color=Color.White,fontSize=20.sp)
-            Text("Echter begrenzter Textausschnitt des Mini · Log speichert empfangene Ausschnitte",color=Muted,style=MaterialTheme.typography.labelSmall)
+            Text(if(state.aprs)"Letztes CRC-geprüftes AX.25-Paket · Log speichert im Abfrageintervall sichtbare Pakete" else "Echter begrenzter Textausschnitt des Mini · Log speichert empfangene Ausschnitte",color=Muted,style=MaterialTheme.typography.labelSmall)
         }
     }
 }

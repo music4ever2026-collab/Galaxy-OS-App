@@ -73,6 +73,13 @@ class Ft8RemoteDataTest{
             assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14071000,"fft",mode)}
         }
     }
+    @Test fun aprsSnapshotHasRealFrameCount(){
+        val packet=DecoderTextStream("DL1ABC>APRS:TEST",1700,20,true,null,packetSequence=4L,crcErrors=2L)
+        val state=Ft8RemoteStatus.queued(10147600,"original","HFAPRS").copy(state="active",stream=packet)
+        assertTrue(state.aprs&&state.streamMode&&state.textMode)
+        assertNull(packet.errorHz);assertEquals(4L,packet.packetSequence)
+        assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(10147600,"fft","HFAPRS")}
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)

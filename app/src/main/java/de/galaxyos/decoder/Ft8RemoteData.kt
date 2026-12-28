@@ -28,10 +28,10 @@ internal data class TextDecodeLine(val sequence:Long,val text:String,val audioHz
 internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLine>):List<TextDecodeLine> = (old+recent).distinctBy{it.sequence}.takeLast(64)
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
 internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
-internal val streamModes=pskModes+oliviaModes
+internal val streamModes=pskModes+oliviaModes+setOf("HFAPRS")
 internal val remoteDecoderModes=setOf("FT8","FT4","JS8")+streamModes
-internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int?,val locked:Boolean,val errorHz:Double,val quality:Double?=null,val overflows:Long?=null){
-    init{require(text.length<=384&&toneHz in 300..1700&&(level==null||level in 0..65535)&&errorHz.isFinite()&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L))}
+internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null){
+    init{require(text.length<=(if(packetSequence==null)384 else 416)&&toneHz in 300..2000&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L))}
 }
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
@@ -46,6 +46,7 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(messages.size<=64&&textLines.size<=64&&textDictionary in 0..6)
     }
     val psk get()=mode in pskModes
+    val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes
     val textMode get()=streamMode||mode=="JS8"
     val running get()=state=="active"
