@@ -204,7 +204,7 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
     appViewActive:Boolean=false,
     tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",
-    ft8Supported:Boolean=false,ft4Supported:Boolean=false,js8Supported:Boolean=false,pskSupported:Boolean=false,oliviaSupported:Boolean=false,aprsSupported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
+    ft8Supported:Boolean=false,ft4Supported:Boolean=false,js8Supported:Boolean=false,pskSupported:Boolean=false,oliviaSupported:Boolean=false,aprsSupported:Boolean=false,wsprSupported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
     ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
     ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={},own:GeoPoint?=null,qth:String="",onQth:()->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
@@ -233,7 +233,7 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                 Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab.",color=Muted,style=MaterialTheme.typography.bodySmall)
                 if(selected?.mode in remoteDecoderModes||ft8State?.busy==true){
                     val mode=if(ft8State?.busy==true)ft8State.mode else selected?.mode?:"FT8"
-                    val supported=when(mode){"FT4"->ft4Supported;"JS8"->js8Supported;in pskModes->pskSupported;in oliviaModes->oliviaSupported;"HFAPRS"->aprsSupported;else->ft8Supported}
+                    val supported=when(mode){"FT4"->ft4Supported;"JS8"->js8Supported;in pskModes->pskSupported;in oliviaModes->oliviaSupported;"HFAPRS"->aprsSupported;"WSPR"->wsprSupported;else->ft8Supported}
                     Ft8StartControls(selected,live,engine,{engine=it},supported,ft8State,busy,appViewActive,ft8Hint,onFt8)
                     OutlinedButton(onClick=onFullscreen,enabled=supported,modifier=Modifier.fillMaxWidth()){Text("$mode Vollbild · Querformat")}
                 }

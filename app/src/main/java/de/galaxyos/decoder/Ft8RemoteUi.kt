@@ -31,7 +31,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     HorizontalDivider(color=GridBlue)
     val mode=if(state?.busy==true)state.mode else preset?.mode?:"FT8"
     Text("$mode-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
-    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
+    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";"WSPR"->"mit WSPR-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
     val command=preset?.radioTune()
     val tuned=command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
     val active=state?.busy==true
@@ -44,7 +44,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("$mode starten")}
     if(!active&&!tuned)Text("Zuerst gewählte $mode-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(hint.isNotBlank())Text(hint,color=Cyan,style=MaterialTheme.typography.bodySmall)
-    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
+    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";"WSPR"->"WSPR · exakte UTC erforderlich, 120-s-Empfangsfenster. Handyzeit wird vor dem Start wie bei FT4 geprüft.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -99,8 +99,32 @@ private fun DecoderStreamCard(state:Ft8RemoteStatus){
     }
 }
 @Composable
+private fun WsprStatusCard(state:Ft8RemoteStatus){
+    val w=state.wsprStatus
+    Text(w?.label?:"Warte auf WSPR-Slotstatus …",color=Cyan,fontWeight=FontWeight.Bold)
+    if(w!=null){
+        Text("Letzter Slot: ${w.outcomeLabel} · verworfen ${w.aborted} · Audio-Lücken ${state.dropped}",color=Muted)
+        if(w.stage==1)LinearProgressIndicator(progress={w.progress.toFloat()/120f},modifier=Modifier.fillMaxWidth(),color=Cyan)
+    }
+}
+@Composable
+private fun WsprSpotCard(m:WsprSpot,own:GeoPoint?){
+    val station=remember(m.call,m.grid){Ft8StationInfo(m.call,m.grid,countryForFt8Call(m.call))}
+    Surface(color=Deep,shape=MaterialTheme.shapes.small,border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=Modifier.fillMaxWidth()){
+        Column(Modifier.padding(8.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                Text("${station.flag.ifBlank{"🏴‍☠️"}} ${m.call} · ${station.countryName}",color=Cyan,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                Text("${m.dbm} dBm TX",color=Color(0xFF63E88B),fontWeight=FontWeight.Bold)
+            }
+            Text("${m.grid} · "+(station.km(own)?.let{"≈ $it km"}?:"Entfernung —")+" · "+Instant.ofEpochSecond(m.utc).atOffset(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("HH:mm:ss"))+" UTC",color=Color.White)
+            Text(String.format(Locale.US,"Audio %.1f Hz · Δt %+.2f s · Qualität %.2f · Sync %.2f",m.audioHz,m.dt,m.quality,m.sync),color=Muted,style=MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+@Composable
 internal fun Ft8DecodedMessages(state:Ft8RemoteStatus,own:GeoPoint?){
     Text(state.label,color=if(state.running)Cyan else Muted,style=MaterialTheme.typography.titleMedium)
+    if(state.wspr){WsprStatusCard(state);if(state.wsprSpots.isEmpty())Text("Warte auf echte WSPR-Empfangsmeldungen …",color=Muted) else state.wsprSpots.takeLast(4).asReversed().forEach{WsprSpotCard(it,own)};return}
     if(state.streamMode){DecoderStreamCard(state);return}
     if(state.mode=="JS8"){
         Text("Fenster ${state.completed} · Frames ${state.decoded} · Audio-Lücken ${state.dropped} · "+(if(state.offline)"Offline" else "UTC"),color=Muted,style=MaterialTheme.typography.bodySmall)
@@ -133,7 +157,14 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
         if(log.message.isNotBlank())Text(log.message,color=Muted,style=MaterialTheme.typography.labelSmall)
         DecoderReceptionInfo(live,state,compact=true)
         if(live==null&&state?.messages?.isNotEmpty()==true)Text("Keine aktuelle Geräteverbindung · gespeicherter Empfangsverlauf",color=Muted,style=MaterialTheme.typography.labelSmall)
-        if(state?.streamMode==true){
+        if(state?.wspr==true){
+            WsprStatusCard(state)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                if(state.wsprSpots.isEmpty())item{Text("Warte auf echte WSPR-Empfangsmeldungen …",color=Muted)}
+                items(state.wsprSpots.asReversed(),key={it.key}){WsprSpotCard(it,own)}
+            }
+            Text("TX-Leistung aus empfangener Meldung · Entfernung ≈ Locator-Mittelpunkt · Qualität ist kein SNR",color=Muted,style=MaterialTheme.typography.labelSmall)
+        }else if(state?.streamMode==true){
             LazyColumn(Modifier.weight(1f).fillMaxWidth()){item{DecoderStreamCard(state)}}
         }else if(state?.mode=="JS8"){
             LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
@@ -177,7 +208,7 @@ internal fun DecoderVolumeControl(confirmed:Int?,enabled:Boolean,onVolume:(Int)-
 internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,compact:Boolean=false){
     val signal=live?.rssi?.takeIf{it>=0}?.let{"$it dBµV"}?:"—"
     val tunerSnr=live?.snr?.takeIf{it>=0}?.let{"$it dB"}?:"—"
-    val showFt8=state?.textMode!=true&&(state?.running==true||state?.messages?.isNotEmpty()==true)
+    val showFt8=state?.wspr!=true&&state?.textMode!=true&&(state?.running==true||state?.messages?.isNotEmpty()==true)
     val snr=if(showFt8)state?.messages?.lastOrNull()?.let{String.format(Locale.US,"%+.1f dB",it.snr)}?:"—" else tunerSnr
     val snrLabel=if(showFt8)(state?.mode?:"FT8")+" SNR zuletzt" else "Tuner-SNR"
     if(compact){
@@ -185,7 +216,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
             horizontalArrangement=Arrangement.SpaceBetween){
             Text("${live?.band?:"—"} · ${live?.mode?.name?:"—"}",color=Cyan,style=MaterialTheme.typography.labelMedium)
             Text("RSSI $signal · $snrLabel $snr",color=Muted,style=MaterialTheme.typography.labelMedium)
-            Text((if(state?.streamMode==true)"" else "DEC ${state?.decoded?:"—"} · ")+"Audio-Lücken ${state?.dropped?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
+            Text((if(state?.wspr==true)"WSPR ${state.wsprSpots.size} · " else if(state?.streamMode==true)"" else "DEC ${state?.decoded?:"—"} · ")+"Audio-Lücken ${state?.dropped?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
         }
     }else{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -196,7 +227,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
             DecoderMetric(snrLabel,snr,Modifier.weight(1f))
             DecoderMetric("AUDIO-LÜCKEN",state?.dropped?.toString()?:"—",Modifier.weight(1f))
         }
-        if(state!=null&&!state.streamMode){
+        if(state!=null&&!state.streamMode&&!state.wspr){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 DecoderMetric("DEKODIERTE SLOTS",state.decoded.toString(),Modifier.weight(1f))
                 DecoderMetric("ABGESCHLOSSEN",state.completed.toString(),Modifier.weight(1f))

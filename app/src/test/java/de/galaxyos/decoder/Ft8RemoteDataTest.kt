@@ -80,6 +80,13 @@ class Ft8RemoteDataTest{
         assertNull(packet.errorHz);assertEquals(4L,packet.packetSequence)
         assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(10147600,"fft","HFAPRS")}
     }
+    @Test fun wsprStatusKeepsActualPowerAndNoFakeSnr(){
+        val spot=WsprSpot("K1ABC","FN42",1760000040,37,3.1,1500.0,0.25,1.0,2)
+        val state=Ft8RemoteStatus.queued(14095600,"original","WSPR").copy(state="active",wsprStatus=WsprRemoteStatus(1,0,1760000040,0,37,0,0),wsprSpots=listOf(spot))
+        assertTrue(state.wspr&&state.messages.isEmpty())
+        assertEquals(listOf(spot),mergeWsprSpots(listOf(spot),listOf(spot)))
+        assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14095600,"fft","WSPR")}
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)

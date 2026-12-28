@@ -42,7 +42,7 @@ internal class Ft8DownloadLog(context:Context){
             }
             val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
             created=file
-            val header=if(state.aprs)"Galaxy OS · HF APRS Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | Paketnummer | CRC-Fehler | Lücken | Pakettext (nur beobachtete Pakete)\n" else if(state.streamMode)"Galaxy OS · ${state.mode} Textempfang\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | FEC-Qualität | Lücken | Überläufe | Textausschnitt (überlappend, kein vollständiger Zeichenstrom)\n" else if(state.mode=="JS8")"Galaxy OS · JS8 Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Variante | Audio Hz | Sequenz | Dekodierter Text\n" else "Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
+            val header=if(state.wspr)"Galaxy OS · WSPR Empfangslog\nEmpfangszeit Handy (UTC) | Slot UTC | Hz | Rufzeichen | Locator | TX dBm (gemeldet) | Audio Hz | DT s | Qualität | Sync | Abweichungen\n" else if(state.aprs)"Galaxy OS · HF APRS Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | Paketnummer | CRC-Fehler | Lücken | Pakettext (nur beobachtete Pakete)\n" else if(state.streamMode)"Galaxy OS · ${state.mode} Textempfang\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | FEC-Qualität | Lücken | Überläufe | Textausschnitt (überlappend, kein vollständiger Zeichenstrom)\n" else if(state.mode=="JS8")"Galaxy OS · JS8 Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Variante | Audio Hz | Sequenz | Dekodierter Text\n" else "Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
             resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
                 ?:error("Datei nicht geöffnet")
             check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
@@ -50,6 +50,7 @@ internal class Ft8DownloadLog(context:Context){
             info=Ft8LogInfo(true,"Downloads/$name")
             append(state,state.messages)
             appendText(state,state.textLines)
+            appendWspr(state,state.wsprSpots)
             state.stream?.let{appendStream(state,it)}
         }catch(_:Exception){
             created?.let{runCatching{resolver.delete(it,null,null)}}
@@ -96,6 +97,17 @@ internal class Ft8DownloadLog(context:Context){
             app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(block)}?:error("Datei nicht geöffnet")
             fresh.forEach{seen.add(it.key)};while(seen.size>256)seen.remove(seen.first())
         }catch(_:Exception){uri=null;seen.clear();info=Ft8LogInfo(false,"JS8-Log Schreibfehler · Downloads/$name")}
+    }
+    @Synchronized fun appendWspr(state:Ft8RemoteStatus,spots:List<WsprSpot>){
+        val target=uri?:return
+        if(!info.active||!state.wspr)return
+        val fresh=spots.distinctBy{it.key}.filter{it.key !in seen}
+        if(fresh.isEmpty())return
+        try{
+            val block=buildString{for(m in fresh){append(Instant.now()).append(" | ").append(Instant.ofEpochSecond(m.utc)).append(" | ").append(state.hz).append(" | ").append(m.call).append(" | ").append(m.grid).append(" | ").append(m.dbm).append(" | ").append(m.audioHz).append(" | ").append(m.dt).append(" | ").append(m.quality).append(" | ").append(m.sync).append(" | ").append(m.disagreements).append('\n')}}
+            app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(block)}?:error("Datei nicht geöffnet")
+            fresh.forEach{seen.add(it.key)};while(seen.size>256)seen.remove(seen.first())
+        }catch(_:Exception){uri=null;seen.clear();info=Ft8LogInfo(false,"WSPR-Log Schreibfehler · Downloads/$name")}
     }
     @Synchronized fun appendStream(state:Ft8RemoteStatus,stream:DecoderTextStream){
         val target=uri?:return

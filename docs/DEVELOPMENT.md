@@ -252,3 +252,9 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Portrait/fullscreen display, volume, bounded observation log with frame sequence (polling may miss packets; repeated identical packets with a new sequence are retained). No waterfall or additional permissions.
 - [ ] CI, real radio and disconnect/stop/volume/CRC tests; no manual build or hardware test started.
 - [ ] WSPR, CW, RTTY, NAVTEX, Feld-Hell, SSTV, WEFAX remain open.
+
+## WSPR remote (Dev)
+- [x] 10 original USB presets, timed UTC admission via same verified phone-clock workflow as FT4. Existing WSPR routine, no changes to slot/capture/DSP.
+- [x] Actual 120-s countdown/receive/analysis/outcome, rejected slots and audio gaps. Observed Type-1 results: callsign, locator, reported TX dBm, audio Hz, DT, decoder quality/sync (not RF SNR). Bounded history, distances and Downloads log; no FFT/spot uploads.
+- [x] App #20 CI stopped in dependency resolution (Maven HTTP 429), no source-level compiler result; build again through this coherent package with unchanged dependency config. HF APRS remains included.
+- [ ] CI and physical receiving/UTC/volume/abort/lease tests; WSPR is timing-sensitive and existing gap/clock-change rejects remain active.

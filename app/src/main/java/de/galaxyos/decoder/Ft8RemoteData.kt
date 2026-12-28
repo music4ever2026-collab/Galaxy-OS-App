@@ -29,30 +29,41 @@ internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLi
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
 internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
 internal val streamModes=pskModes+oliviaModes+setOf("HFAPRS")
-internal val remoteDecoderModes=setOf("FT8","FT4","JS8")+streamModes
+internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR")+streamModes
 internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null){
     init{require(text.length<=(if(packetSequence==null)384 else 416)&&toneHz in 300..2000&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L))}
 }
+internal data class WsprSpot(val call:String,val grid:String,val utc:Long,val dbm:Int,val quality:Double,val audioHz:Double,val dt:Double,val sync:Double,val disagreements:Int){
+    init{require(call.matches(Regex("[A-Z0-9]{2,6}"))&&normalizeLocator(grid)==grid&&grid.length==4&&utc in 1_700_000_000L..4_102_444_800L&&dbm in 0..60&&dbm%10 in setOf(0,3,7)&&quality.isFinite()&&audioHz.isFinite()&&audioHz in 0.0..3000.0&&dt.isFinite()&&sync.isFinite()&&disagreements in 0..255)}
+    val key get()="wspr:$utc:$call:$grid:$audioHz"
+}
+internal data class WsprRemoteStatus(val stage:Int,val outcome:Int,val slotUtc:Long,val countdown:Long,val progress:Long,val work:Long,val aborted:Long){
+    init{require(stage in 0..4&&outcome in 0..4&&slotUtc in 0L..4_102_444_800L&&countdown in 0..122L&&progress in 0..120L&&work in 0..4_294_967_295L&&aborted in 0..4_294_967_295L)}
+    val label get()=when(stage){0->"Nächster Slot in $countdown s";1->"Empfang $progress / 120 s";2->"Analysiert ($work)";3->"Pausiert";else->"UTC ungültig"}
+    val outcomeLabel get()=when(outcome){1->"Dekodiert";2->"Kein Ergebnis";3->"Slot wegen Audio-Lücke verworfen";4->"UTC geändert – Slot verworfen";else->"—"}
+}
+internal fun mergeWsprSpots(old:List<WsprSpot>,recent:List<WsprSpot>)=(old+recent).distinctBy{it.key}.takeLast(64)
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
     val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
-    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null){
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList()){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
-        require(mode in remoteDecoderModes&&(mode!="FT4"||engine=="original"&&!offline)&&(mode=="FT8"||engine=="original"))
+        require(mode in remoteDecoderModes&&(mode !in setOf("FT4","WSPR")||engine=="original"&&!offline)&&(mode=="FT8"||engine=="original"))
         require(hz==0L||hz in 1_800_000L..30_000_000L)
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
-        require(messages.size<=64&&textLines.size<=64&&textDictionary in 0..6)
+        require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }
     val psk get()=mode in pskModes
+    val wspr get()=mode=="WSPR"
     val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes
     val textMode get()=streamMode||mode=="JS8"
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){
