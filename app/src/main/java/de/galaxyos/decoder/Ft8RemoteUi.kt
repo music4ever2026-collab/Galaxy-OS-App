@@ -29,21 +29,22 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     onEngine:(String)->Unit,supported:Boolean,state:Ft8RemoteStatus?,busy:Boolean,
     appViewActive:Boolean,hint:String,onAction:(DecoderPreset?,String,Boolean)->Unit){
     HorizontalDivider(color=GridBlue)
-    Text("FT8-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
-    if(!supported){Text("Für FT8-Fernstart wird Galaxy OS Dev #233 benötigt.",color=Muted);return}
+    val mode=if(state?.busy==true)state.mode else preset?.mode?:"FT8"
+    Text("$mode-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
+    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(if(mode=="FT4")"#235" else "#233")+" benötigt.",color=Muted);return}
     val command=preset?.radioTune()
-    val tuned=command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode=="FT8"
+    val tuned=command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
     val active=state?.busy==true
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    if(mode=="FT8")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         FilterChip(selected=engine=="original",onClick={onEngine("original")},enabled=!active&&!busy,label={Text("FT8 Original")})
         FilterChip(selected=engine=="fft",onClick={onEngine("fft")},enabled=!active&&!busy,label={Text("FT8 FFT")})
     }
     if(state!=null)Text(state.label,color=if(state.running)Cyan else Muted)
-    if(active)Button(onClick={onAction(preset,engine,true)},enabled=!busy&&state?.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("FT8 stoppen")}
-    else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("FT8 starten")}
-    if(!active&&!tuned)Text("Zuerst gewählte FT8-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
+    if(active)Button(onClick={onAction(preset,engine,true)},enabled=!busy&&state?.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("$mode stoppen")}
+    else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("$mode starten")}
+    if(!active&&!tuned)Text("Zuerst gewählte $mode-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(hint.isNotBlank())Text(hint,color=Cyan,style=MaterialTheme.typography.bodySmall)
-    Text("Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung.",color=Muted,style=MaterialTheme.typography.bodySmall)
+    Text(if(mode=="FT4")"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit." else "Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung.",color=Muted,style=MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -76,7 +77,7 @@ private fun Ft8MessageCard(m:Ft8Line,own:GeoPoint?,modifier:Modifier=Modifier){
 internal fun Ft8DecodedMessages(state:Ft8RemoteStatus,own:GeoPoint?){
     Text(state.label,color=if(state.running)Cyan else Muted,style=MaterialTheme.typography.titleMedium)
     Text("Dekodierte Slots ${state.decoded} · abgeschlossen ${state.completed} · Audio-Lücken ${state.dropped}",color=Muted,style=MaterialTheme.typography.bodySmall)
-    if(state.messages.isEmpty())Text("Warte auf tatsächlich dekodierte FT8-Nachrichten …",color=Muted)
+    if(state.messages.isEmpty())Text("Warte auf tatsächlich dekodierte ${state.mode}-Nachrichten …",color=Muted)
     else state.messages.takeLast(4).asReversed().forEach{Ft8MessageCard(it,own)}
     Text("Land/Flagge nach Sende-Rufzeichen im erkannten Standardtelegramm; Entfernung aus Locator.",color=Muted,style=MaterialTheme.typography.labelSmall)
 }
@@ -86,7 +87,7 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
     Column(Modifier.fillMaxSize().background(Deep).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Column(Modifier.weight(1f)){
-                Text("GALAXY OS · FT8",color=Cyan,style=MaterialTheme.typography.titleLarge)
+                Text("GALAXY OS · "+(state?.mode?:"FT8"),color=Cyan,style=MaterialTheme.typography.titleLarge)
                 Text(state?.let{(if(it.hz>0)GalaxyControlMath.label(it.hz,GalaxyMode.USB)+" kHz · " else "")+it.label}?:"Warte auf echte FT8-Daten",color=if(state?.running==true&&live!=null)Cyan else Muted)
             }
             OutlinedButton(onClick=onStop,enabled=live!=null&&state?.busy==true&&!busy&&state.state!="stopping"){Text("Stopp")}
@@ -109,7 +110,7 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
 @Composable
 internal fun Ft8LogControls(state:Ft8RemoteStatus,log:Ft8LogInfo,busy:Boolean,onLog:()->Unit){
     OutlinedButton(onClick=onLog,enabled=!busy&&(log.active||state.running),modifier=Modifier.fillMaxWidth()){
-        Text(if(log.active)"● FT8-Log stoppen" else "FT8-Log starten · Downloads")
+        Text(if(log.active)"● ${state.mode}-Log stoppen" else "${state.mode}-Log starten · Downloads")
     }
     if(log.message.isNotBlank())Text(log.message,color=if(log.active)Cyan else Muted,style=MaterialTheme.typography.labelSmall)
 }
@@ -137,7 +138,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
     val tunerSnr=live?.snr?.takeIf{it>=0}?.let{"$it dB"}?:"—"
     val showFt8=state?.running==true||state?.messages?.isNotEmpty()==true
     val snr=if(showFt8)state?.messages?.lastOrNull()?.let{String.format(Locale.US,"%+.1f dB",it.snr)}?:"—" else tunerSnr
-    val snrLabel=if(showFt8)"FT8 SNR zuletzt" else "Tuner-SNR"
+    val snrLabel=if(showFt8)(state?.mode?:"FT8")+" SNR zuletzt" else "Tuner-SNR"
     if(compact){
         Row(Modifier.fillMaxWidth().border(1.dp,GridBlue).padding(horizontal=8.dp,vertical=5.dp),
             horizontalArrangement=Arrangement.SpaceBetween){
@@ -159,7 +160,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
                 DecoderMetric("DEKODIERTE SLOTS",state.decoded.toString(),Modifier.weight(1f))
                 DecoderMetric("ABGESCHLOSSEN",state.completed.toString(),Modifier.weight(1f))
             }
-            Text(if(state.offline)"FT8 Offline-Synchronisation" else "FT8 UTC-Synchronisation",color=Muted,style=MaterialTheme.typography.labelSmall)
+            Text(if(state.offline)"${state.mode} Offline-Synchronisation" else "${state.mode} UTC-Synchronisation"+(if(state.utcReady==true)" · UTC bereit" else ""),color=Muted,style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -185,7 +186,7 @@ private fun Ft8MessageTable(messages:List<Ft8Line>,own:GeoPoint?,modifier:Modifi
             Text("KM",Modifier.weight(.72f),color=Cyan,style=MaterialTheme.typography.labelMedium)
             Text("UTC / Δt",Modifier.weight(.95f),color=Cyan,style=MaterialTheme.typography.labelMedium)
         }
-        if(rows.isEmpty())Text("Warte auf tatsächlich dekodierte FT8-Nachrichten …",Modifier.padding(10.dp),color=Muted)
+        if(rows.isEmpty())Text("Warte auf tatsächlich dekodierte Nachrichten …",Modifier.padding(10.dp),color=Muted)
         else Box(Modifier.fillMaxWidth().weight(1f)){
             LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().padding(end=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
                 items(rows,key={it.key}){m->

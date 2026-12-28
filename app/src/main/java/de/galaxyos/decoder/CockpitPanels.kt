@@ -204,7 +204,7 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
     appViewActive:Boolean=false,
     tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",
-    ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
+    ft8Supported:Boolean=false,ft4Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
     ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
     ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={},own:GeoPoint?=null,qth:String="",onQth:()->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
@@ -231,9 +231,10 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                 if(ft8State?.running==true&&!volumeReady&&!busy)Text("Lautstärke bei aktivem FT8 benötigt eine bestätigte kompatible Firmware-Verbindung.",color=Muted,style=MaterialTheme.typography.labelSmall)
                 if(tuneStatus.isNotBlank())Text(tuneStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
                 Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab.",color=Muted,style=MaterialTheme.typography.bodySmall)
-                if(selected?.mode=="FT8"||ft8State?.busy==true){
-                    Ft8StartControls(selected,live,engine,{engine=it},ft8Supported,ft8State,busy,appViewActive,ft8Hint,onFt8)
-                    OutlinedButton(onClick=onFullscreen,enabled=ft8Supported,modifier=Modifier.fillMaxWidth()){Text("FT8 Vollbild · Querformat")}
+                if(selected?.mode=="FT8"||selected?.mode=="FT4"||ft8State?.busy==true){
+                    val isFt4=selected?.mode=="FT4"||ft8State?.let{it.busy&&it.mode=="FT4"}==true
+                    Ft8StartControls(selected,live,engine,{engine=it},if(isFt4)ft4Supported else ft8Supported,ft8State,busy,appViewActive,ft8Hint,onFt8)
+                    OutlinedButton(onClick=onFullscreen,enabled=if(isFt4)ft4Supported else ft8Supported,modifier=Modifier.fillMaxWidth()){Text((if(isFt4)"FT4" else "FT8")+" Vollbild · Querformat")}
                 }
             }
         }
@@ -249,10 +250,10 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                     Ft8LogControls(ft8State,ft8LogInfo,ft8LogBusy,onFt8Log)
                     OutlinedButton(onClick=onQth,modifier=Modifier.fillMaxWidth()){Text("QTH "+qth.ifBlank{"setzen"})}
                     Ft8DecodedMessages(ft8State,own)
-                    OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("FT8 stoppen")}
+                    OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth() ){Text("${ft8State.mode} stoppen")}
                 }else{
                     Text("Noch keine dekodierten Daten vorhanden.",color=Muted)
-                    Text("FT8 ist der erste angebundene Decoder. Weitere Decoder folgen.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                    Text("FT8 und FT4 sind angebunden. Weitere Decoder folgen.",style=MaterialTheme.typography.bodySmall,color=Muted)
                 }
             }
         }

@@ -124,6 +124,9 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             ft8Log.info
         }
     }
+    @Volatile var ft4Supported=false
+        private set
+    private var phoneClockSupported=false
     @Volatile var ft8VolumeSupported=false
         private set
     private var ft8Checked=false
@@ -133,7 +136,9 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile var appViewStatus=""
         private set
     // Explicit, fixed GET and POST allowlists; no generic URL or remote decoder control.
-    private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse{
+    private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse =
+        requestWithBody(path,body?.let{value->{value}},sendCredentials,allowed)
+    private fun requestWithBody(path:String,body:(()->String)?,sendCredentials:Boolean,allowed:()->Boolean):GalaxyHttpResponse{
         val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/ft8.json")
         val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session","/app/ft8")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
@@ -144,7 +149,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             if(route.network==null)sock.bind(InetSocketAddress(route.local,0))
             sock.connect(InetSocketAddress(InetAddress.getByName(ip),80),1800)
             sock.soTimeout=2500
-            val form=body?.toByteArray(Charsets.US_ASCII)
+            val form=body?.invoke()?.toByteArray(Charsets.US_ASCII)
             val headers=buildString{
                 append(if(form==null)"GET" else "POST")
                 append(" $path HTTP/1.0\r\nHost: $ip\r\nConnection: close\r\n")
@@ -296,13 +301,16 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                     m.getString("slot_id"),m.getLong("utc"),m.getBoolean("utc_valid"),m.getDouble("offset_s"))
             }
             ft8VolumeSupported=j.optBoolean("volume_control",false)
+            ft4Supported=j.optBoolean("remote_ft4",false)
+            phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
             if(resolved=="idle"||resolved=="failed")ft8StopPending=false
             val old=ft8Status?.messages.orEmpty()
             ft8Status=Ft8RemoteStatus(resolved,j.getString("reason").take(40),j.getString("engine"),
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
-                j.getLong("dropped_blocks"),mergeFt8Messages(old,lines))
+                j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),j.optString("mode","FT8"),
+                if(j.has("utc_valid"))j.getBoolean("utc_valid") else null)
             ft8Checked=true;ft8Supported=true
             ft8Status?.let{ft8Log.append(it,lines)}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
@@ -313,14 +321,57 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             ft8Supported=false;ft8Checked=true
         }
     }
-    suspend fun startFt8(hz:Long,engine:String,allowed:()->Boolean)=mutex.withLock{
+    private data class ClockProbe(val json:JSONObject,val startWall:Long,val endWall:Long,val elapsed:Long)
+    private fun clockProbe(allowed:()->Boolean):ClockProbe{
+        val wall=System.currentTimeMillis();val start=SystemClock.elapsedRealtime()
+        val response=request("/app/ft8.json",sendCredentials=authenticated,allowed=allowed)
+        val elapsed=SystemClock.elapsedRealtime()-start;val end=System.currentTimeMillis()
+        if(response.code!=200)throw GalaxyLocalError("UTC-Prüfung am Mini nicht verfügbar.")
+        val j=JSONObject(response.body)
+        require(j.getInt("version")==1)
+        return ClockProbe(j,wall,end,elapsed)
+    }
+    private fun ensureFt4Utc(allowed:()->Boolean){
+        if(!phoneClockSupported)throw GalaxyLocalError("Neuere Firmware mit FT4-Zeitprüfung erforderlich.")
+        val auto=runCatching{android.provider.Settings.Global.getInt(context.contentResolver,android.provider.Settings.Global.AUTO_TIME,0)==1}.getOrDefault(false)
+        val first=clockProbe(allowed)
+        if(first.json.optBoolean("utc_valid")){
+            if(!auto)return // existing device UTC may have been set via NTP or manually
+            if(!remoteUtcClose(first.startWall,first.endWall,first.elapsed,first.json.optLong("utc_ms",0L)))
+                throw GalaxyLocalError("UTC am Mini nicht ausreichend bestätigt. Bitte Mini per WLAN/Internet synchronisieren oder Funkverbindung prüfen.")
+            return
+        }
+        if(!auto)throw GalaxyLocalError("UTC fehlt: Bitte automatische Uhrzeit am Handy aktivieren oder Mini mit WLAN/Internet synchronisieren.")
+        if(!phoneUtcProbeValid(first.startWall,first.endWall,first.elapsed))
+            throw GalaxyLocalError("Handy-UTC: Übertragungsverzögerung zu hoch. Bitte erneut versuchen oder Mini per WLAN synchronisieren.")
+        if(!allowed())throw GalaxyLocalError("Verbindung nicht mehr freigegeben.")
+        val response=requestWithBody("/app/ft8",{
+            val epoch=System.currentTimeMillis()+first.elapsed/2
+            "action=clock&utc_ms=$epoch"
+        },authenticated,allowed)
+        if(response.code!=200&&response.code!=409)
+            throw GalaxyLocalError("Handy-UTC nicht angenommen. Mini per WLAN synchronisieren.")
+        // A fresh device timestamp confirms the transfer; no decoder starts otherwise.
+        val checked=clockProbe(allowed)
+        if(!checked.json.optBoolean("utc_valid")||
+           !remoteUtcClose(checked.startWall,checked.endWall,checked.elapsed,checked.json.optLong("utc_ms",0L)))
+            throw GalaxyLocalError("Handy-UTC nicht sicher bestätigt. Bitte Mini per WLAN/Internet synchronisieren.")
+    }
+    suspend fun startFt8(hz:Long,engine:String,mode:String="FT8",allowed:()->Boolean)=mutex.withLock{
         withContext(Dispatchers.IO){
             require(engine=="original"||engine=="fft")
+            require(mode in setOf("FT8","FT4")&&(mode!="FT4"||engine=="original"))
             require(hz in 1_800_000L..30_000_000L)
             if(!verified||!appViewActive||!ft8Supported||ft8Status?.busy==true||!allowed()||!isActive)
                 throw GalaxyLocalError("FT8-Start nicht freigegeben.")
-            ft8Log.stop();ft8Status=Ft8RemoteStatus.queued(hz,engine);ft8StopPending=false
-            val response=request("/app/ft8","action=start&freq=$hz&engine=$engine",authenticated,{allowed()&&isActive&&appViewActive})
+            if(mode=="FT4"){
+                if(!ft4Supported)throw GalaxyLocalError("FT4 benötigt Galaxy OS Firmware #235 oder neuer.")
+                try{ensureFt4Utc{allowed()&&isActive&&appViewActive}}
+                catch(cancelled:CancellationException){throw cancelled}
+                catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
+            }
+            ft8Log.stop();ft8Status=Ft8RemoteStatus.queued(hz,engine,mode);ft8StopPending=false
+            val response=request("/app/ft8","action=start&freq=$hz&engine=$engine&mode=$mode",authenticated,{allowed()&&isActive&&appViewActive})
             if(response.code!=202){
                 ft8Status=ft8Status?.copy(state="failed",reason=if(response.code==409)"receiver_busy" else "start_rejected")
                 throw GalaxyLocalError("FT8-Start nicht angenommen (HTTP ${response.code}).")

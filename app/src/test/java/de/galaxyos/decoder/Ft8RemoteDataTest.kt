@@ -43,4 +43,15 @@ class Ft8RemoteDataTest{
         assertEquals(0x40,sevenSegments('-'))
         assertEquals(0,sevenSegments('.'))
     }
+    @Test fun remoteFt4AndUtcProbe(){
+        val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
+        assertEquals("FT4",ft4.mode)
+        assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(7047500,"fft","FT4")}
+        val now=1_800_000_000_000L
+        assertTrue(phoneUtcProbeValid(now,now+60,60))
+        assertTrue(remoteUtcClose(now,now+60,60,now+30))
+        assertFalse(phoneUtcProbeValid(now,now+700,700))
+        assertFalse(phoneUtcProbeValid(now,now+5000,50))
+        assertFalse(remoteUtcClose(now,now+60,60,now+1500))
+    }
 }

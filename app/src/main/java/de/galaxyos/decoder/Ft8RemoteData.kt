@@ -22,10 +22,12 @@ internal data class Ft8Line(val text:String,val call:String,val country:String,
     }.joinToString("")
 }
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
-    val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>){
+    val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
+    val mode:String="FT8",val utcReady:Boolean?=null){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
+        require(mode in setOf("FT8","FT4")&&(mode!="FT4"||engine=="original"&&!offline))
         require(hz==0L||hz in 1_800_000L..30_000_000L)
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
         require(messages.size<=64)
@@ -33,24 +35,24 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->"● FT8 LIVE · "+if(engine=="fft")"FFT" else "Original"
-        "queued"->"FT8-Start angefordert …"
-        "stopping"->"FT8-Stopp angefordert …"
+        "active"->"● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "queued"->"$mode-Start angefordert …"
+        "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){
-            "utc_required"->"UTC am ATS Mini noch nicht synchronisiert."
+            "utc_required"->"UTC fehlt: Handy-Autozeit aktivieren oder Mini kurz mit WLAN/Internet synchronisieren."
             "receiver_busy"->"Empfänger am ATS Mini beschäftigt."
             "resources_timeout"->"Ressourcen konnten nicht rechtzeitig freigegeben werden."
             "preset_not_confirmed"->"Gewählte FT8-Frequenz nicht bestätigt."
-            "decoder_start_failed"->"ATS Mini meldet fehlgeschlagenen FT8-Start."
-            "decoder_ended"->"FT8 am ATS Mini beendet."
+            "decoder_start_failed"->"ATS Mini meldet fehlgeschlagenen $mode-Start."
+            "decoder_ended"->"$mode am ATS Mini beendet."
             "connection_lost"->"Verbindung getrennt · letzte Empfangsdaten"
-            "session_lost"->"FT8-Sitzung nicht mehr bestätigt"
-            else->"FT8-Sitzung nicht bestätigt."
+            "session_lost"->"$mode-Sitzung nicht mehr bestätigt"
+            else->"$mode-Sitzung nicht bestätigt."
         }
-        else->"FT8 bereit"
+        else->"$mode bereit"
     }
     companion object{
-        fun queued(hz:Long,engine:String)=Ft8RemoteStatus("queued","",engine,hz,false,0,0,0,emptyList())
+        fun queued(hz:Long,engine:String,mode:String="FT8")=Ft8RemoteStatus("queued","",engine,hz,false,0,0,0,emptyList(),mode)
     }
 }
 internal fun mergeFt8Messages(old:List<Ft8Line>,recent:List<Ft8Line>):List<Ft8Line> =
@@ -103,3 +105,9 @@ internal data class Ft8DisplayHistory(val snapshot:Ft8Waterfall,val rows:List<By
         return Ft8DisplayHistory(next,(rows+added).takeLast(capacity),sequence+added.size)
     }
 }
+
+/** Phone and Mini timestamps bound by a local round trip; never claim NTP accuracy. */
+internal fun phoneUtcProbeValid(startWall:Long,endWall:Long,elapsed:Long):Boolean =
+    startWall in 1_700_000_000_000L until 4_102_444_800_000L&&elapsed in 0L..350L&&kotlin.math.abs((endWall-startWall)-elapsed)<=100L
+internal fun remoteUtcClose(startWall:Long,endWall:Long,elapsed:Long,mini:Long):Boolean =
+    phoneUtcProbeValid(startWall,endWall,elapsed)&&mini>0&&kotlin.math.abs(mini-(startWall+(endWall-startWall)/2))<=500L

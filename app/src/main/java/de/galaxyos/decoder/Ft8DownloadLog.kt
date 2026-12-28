@@ -27,7 +27,7 @@ internal class Ft8DownloadLog(context:Context){
     @Synchronized fun start(state:Ft8RemoteStatus){
         if(info.active||!state.running)return
         if(Build.VERSION.SDK_INT<29){info=Ft8LogInfo(false,"Downloads-Log benötigt Android 10 oder neuer.");return}
-        name="Galaxy-OS-FT8-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)
+        name="Galaxy-OS-${state.mode}-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)
             .withZone(ZoneOffset.UTC).format(Instant.now())+"-"+UUID.randomUUID().toString().take(6)+".txt"
         val resolver=app.contentResolver
         var created:Uri?=null
@@ -40,7 +40,7 @@ internal class Ft8DownloadLog(context:Context){
             }
             val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
             created=file
-            val header="Galaxy OS · FT8 Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
+            val header="Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
             resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
                 ?:error("Datei nicht geöffnet")
             check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
