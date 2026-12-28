@@ -186,3 +186,6 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Decoder-Lautstärke 0–63 auch ohne FT8, laufendes FT8 mit FW #234+ eigener Session-gesteuerter Einzelbefehl und bestätigter Pegel, Vollbild ebenfalls. Bestehende Gerätebestätigung, ein Request beim Loslassen, kein Tune, keine automatische Wiederholung. FW #233 kann weiter FT8 ohne laufenden Lautstärkebefehl.
 - [x] Host-Modelltests für Farbskala, echte Snapshot-Zeilen, Slotwechsel, Siebensegment ergänzt. CI und Geräteprüfung noch offen.
 - [ ] #11/#234 automatische Builds prüfen und Download bereitstellen; tatsächliche Fluidität/Palette, Einträge/Log-Download, Kamera, Vollbild und Volumenregelung mit laufendem FT8 testen.
+
+### CI-Korrektur Preview #12
+- [x] #11 CompileDebugKotlin rot: DecoderVolumeControl und Firmware-Hinweis versehentlich im RadioPanel platziert (volumeReady/onVolume/ft8State dort undefiniert). Ausschließlich diese beiden Zeilen in DecoderPanel verschoben; vorhandener Radio-Lautstärkeregler unverändert. Kein Eingriff in Firmware #234. Automatischer Folge-Build steht aus.

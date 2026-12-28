@@ -124,8 +124,6 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
                         volumeDraft=null
                         if(requested!=null&&requested!=live?.volume)onCommand(GalaxyCommand.Volume(requested))
                     },enabled=ready,valueRange=0f..63f)
-                DecoderVolumeControl(live?.volume,volumeReady,onVolume)
-                if(ft8State?.running==true&&!volumeReady&&!busy)Text("Lautstärke bei aktivem FT8 benötigt eine bestätigte kompatible Firmware-Verbindung.",color=Muted,style=MaterialTheme.typography.labelSmall)
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(commandStatus.isNotBlank())Text(commandStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
             }
@@ -229,6 +227,8 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                     if(command==null)Text("Diese Decoderfrequenz benötigt noch die separate Firmware-Schnittstelle.",color=Muted,style=MaterialTheme.typography.bodySmall)
                 }
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+                DecoderVolumeControl(live?.volume,volumeReady,onVolume)
+                if(ft8State?.running==true&&!volumeReady&&!busy)Text("Lautstärke bei aktivem FT8 benötigt eine bestätigte kompatible Firmware-Verbindung.",color=Muted,style=MaterialTheme.typography.labelSmall)
                 if(tuneStatus.isNotBlank())Text(tuneStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
                 Text("Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab.",color=Muted,style=MaterialTheme.typography.bodySmall)
                 if(selected?.mode=="FT8"||ft8State?.busy==true){
