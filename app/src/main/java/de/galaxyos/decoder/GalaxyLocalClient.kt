@@ -125,6 +125,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
         }
     }
     @Volatile var ft4Supported=false
+    @Volatile var js8Supported=false
         private set
     private var phoneClockSupported=false
     @Volatile var ft8VolumeSupported=false
@@ -302,17 +303,27 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             }
             ft8VolumeSupported=j.optBoolean("volume_control",false)
             ft4Supported=j.optBoolean("remote_ft4",false)
+            js8Supported=j.optBoolean("remote_js8",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
             if(resolved=="idle"||resolved=="failed")ft8StopPending=false
-            val old=ft8Status?.messages.orEmpty()
+            val mode=j.optString("mode","FT8")
+            val textRows=j.optJSONArray("text_lines")
+            require((textRows?.length()?:0)<=6)
+            val textLines=(0 until (textRows?.length()?:0)).mapNotNull{i->runCatching{
+                val m=textRows!!.getJSONObject(i)
+                TextDecodeLine(m.getLong("sequence"),m.getString("text"),m.getInt("audio_hz"),m.getString("variant"))
+            }.getOrNull()}
+            val old=ft8Status?.takeIf{it.mode==mode}?.messages.orEmpty()
+            val oldText=ft8Status?.takeIf{it.mode==mode}?.textLines.orEmpty()
             ft8Status=Ft8RemoteStatus(resolved,j.getString("reason").take(40),j.getString("engine"),
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
-                j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),j.optString("mode","FT8"),
-                if(j.has("utc_valid"))j.getBoolean("utc_valid") else null)
+                j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
+                if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0))
             ft8Checked=true;ft8Supported=true
-            ft8Status?.let{ft8Log.append(it,lines)}
+            ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines)}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
         }catch(error:Exception){
             // Loss of an FT8 status is not a new successful start. Never
@@ -360,7 +371,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     suspend fun startFt8(hz:Long,engine:String,mode:String="FT8",allowed:()->Boolean)=mutex.withLock{
         withContext(Dispatchers.IO){
             require(engine=="original"||engine=="fft")
-            require(mode in setOf("FT8","FT4")&&(mode!="FT4"||engine=="original"))
+            require(mode in setOf("FT8","FT4","JS8")&&(mode=="FT8"||engine=="original"))
             require(hz in 1_800_000L..30_000_000L)
             if(!verified||!appViewActive||!ft8Supported||ft8Status?.busy==true||!allowed()||!isActive)
                 throw GalaxyLocalError("FT8-Start nicht freigegeben.")
@@ -370,6 +381,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(cancelled:CancellationException){throw cancelled}
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
+            if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
             ft8Log.stop();ft8Status=Ft8RemoteStatus.queued(hz,engine,mode);ft8StopPending=false
             val response=request("/app/ft8","action=start&freq=$hz&engine=$engine&mode=$mode",authenticated,{allowed()&&isActive&&appViewActive})
             if(response.code!=202){

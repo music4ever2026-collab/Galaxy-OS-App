@@ -225,3 +225,11 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] FT4-Status/Resultate, Vollbild, vier Karten, QTH/Kilometer/Map, Volume-Queue und Log-Dateiname modeabhängig. Nur vorhandene LAN-/FGS-Berechtigungen; kein zusätzlicher FFT-Stream. Firmware #234 unterstützt weiterhin FT8, aber keinen FT4-Fernstart. Modelltests für zulässige FT4-Engine, Uhrzeit-Probe/Verzögerung ergänzt.
 - [ ] #235/#16 CI prüfen (FT4-Vektor-Diagnose bekannte Fehler, Gerätetest notwendig). AP-only, Handy-Autozeit, Geräte-UTC, echter FT4-Empfang, FT4 Stop/Volume/Log und FT8-Regression, WDT prüfen.
 - [ ] Weitere vorhandene Modi paketweise: CW/RTTY/PSK/Feld-Hell/NAVTEX/JS8/Olivia/Contestia/HF-APRS/WSPR als Text-/Telemetriegruppen, SSTV/WEFAX als begrenzte Bilddaten. Individuelle Zulassungen und Lifecycle-Schutz prüfen; keine pauschale Aufhebung der WLAN-Schutzregeln, keine fake Resultate. Main unverändert.
+
+
+## JS8-NORMAL (Entwicklungspaket 28.12.2026)
+
+- [x] Firmware-Kapabilität remote_js8 und USB-Preset-Start/Stop, bestehende App-Lease und Lautstärke-Bestätigung. JS8 NORMAL nutzt echten Decoder am Mini; kein zusätzlicher FFT-/Audio-Transfer.
+- [x] Begrenzte echte Textzeilen mit Sequenz aus Firmware, Audio-Hz und JS8-Variante. Keine künstlichen FT8-SNR-, Länder-, Slot- oder Locatorwerte. Max. vier Karten im Hochformat, scrollbar bis 64 echte Texte im Vollbild.
+- [x] Downloads-Log im JS8-Textformat, ohne zusätzliche Berechtigungen. Vorhandenes FT8/FT4-Protokoll bleibt kompatibel.
+- [ ] CI und echte Hardware: JS8 vorbereiten, Empfang, Audio-Lücken/WDT, Abbruch beim Start, Lease-Verlust sowie Rückkehr zu FT8/FT4. Weitere Decoder nach einzeln geprüfter WLAN-Freigabe.

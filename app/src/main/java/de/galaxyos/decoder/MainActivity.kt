@@ -206,7 +206,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         val current=client?:return
         if(!foreground||selectedTab!=1||busy||!appViewActive||!ft8Supported||(!stop&&!fresh()))return
         val command=preset?.radioTune()
-        if(!stop&&((preset?.mode!="FT8"&&preset?.mode!="FT4")||command==null||live?.hz!=command.hz||live?.mode!=command.mode||
+        if(!stop&&((preset?.mode !in setOf("FT8","FT4","JS8"))||command==null||live?.hz!=command.hz||live?.mode!=command.mode||
                 ft8State?.busy==true||current.ft8Status?.busy==true)){
             ft8Hint="Bitte erst die gewählte Decoderfrequenz vom ATS Mini bestätigen lassen."
             return
@@ -219,7 +219,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         operation=scope.launch{
             try{
                 if(stop)current.stopFt8{allowed()}
-                else current.startFt8(command!!.hz,if(preset?.mode=="FT4")"original" else engine,preset?.mode?:"FT8"){allowed()&&fresh()}
+                else current.startFt8(command!!.hz,if(preset?.mode!="FT8")"original" else engine,preset?.mode?:"FT8"){allowed()&&fresh()}
                 ensureActive()
                 if(allowed()&&client===current){
                     ft8State=current.ft8Status;ft8Hint=if(stop)"Warte auf Stopp-Bestätigung …" else "Warte auf Decoder-Bestätigung …"
@@ -518,7 +518,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,
-                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
+                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,js8Supported=client?.js8Supported==true,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
                         2 -> MapPanel(europe, onEurope = { europe = it },own=own,stations=remember(ft8State?.messages){heardFromFt8(ft8State?.messages.orEmpty())},qth=qth,onQth={qthDialog=true})
                     }
                 }

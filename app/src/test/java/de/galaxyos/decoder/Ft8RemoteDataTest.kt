@@ -43,6 +43,17 @@ class Ft8RemoteDataTest{
         assertEquals(0x40,sevenSegments('-'))
         assertEquals(0,sevenSegments('.'))
     }
+    @Test fun js8TextHistoryNoFakeMeasurements(){
+        val one=TextDecodeLine(1,"CQ DL1ABC",1200,"NORMAL")
+        val two=one.copy(sequence=2)
+        assertEquals(listOf(one,two),mergeTextMessages(listOf(one),listOf(one,two)))
+        val queued=Ft8RemoteStatus.queued(7078000,"original","JS8")
+        val live=queued.copy(state="active",textLines=listOf(one),textPrepared=true,textReceiving=true)
+        assertTrue(live.running)
+        assertTrue(live.messages.isEmpty())
+        assertTrue(live.label.contains("JS8"))
+        assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(7078000,"fft","JS8")}
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)

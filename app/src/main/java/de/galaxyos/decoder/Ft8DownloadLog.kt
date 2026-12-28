@@ -40,13 +40,14 @@ internal class Ft8DownloadLog(context:Context){
             }
             val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
             created=file
-            val header="Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
+            val header=if(state.mode=="JS8")"Galaxy OS · JS8 Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Variante | Audio Hz | Sequenz | Dekodierter Text\n" else "Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
             resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
                 ?:error("Datei nicht geöffnet")
             check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
             uri=file;seen.clear()
             info=Ft8LogInfo(true,"Downloads/$name")
             append(state,state.messages)
+            appendText(state,state.textLines)
         }catch(_:Exception){
             created?.let{runCatching{resolver.delete(it,null,null)}}
             uri=null;seen.clear();info=Ft8LogInfo(false,"FT8-Log konnte nicht erstellt werden.")
@@ -81,6 +82,18 @@ internal class Ft8DownloadLog(context:Context){
         }
     }
 
+    @Synchronized fun appendText(state:Ft8RemoteStatus,lines:List<TextDecodeLine>){
+        val target=uri?:return
+        if(!info.active||state.mode!="JS8")return
+        val fresh=lines.filter{it.key !in seen}.distinctBy{it.key}
+        if(fresh.isEmpty())return
+        try{
+            val received=Instant.now().toString()
+            val block=buildString{for(m in fresh){append(received).append(" | ").append(state.hz).append(" | ").append(m.variant).append(" | ").append(m.audioHz).append(" | ").append(m.sequence).append(" | ").append(m.text.replace("\r"," ").replace("\n"," ")).append('\n')}}
+            app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(block)}?:error("Datei nicht geöffnet")
+            fresh.forEach{seen.add(it.key)};while(seen.size>256)seen.remove(seen.first())
+        }catch(_:Exception){uri=null;seen.clear();info=Ft8LogInfo(false,"JS8-Log Schreibfehler · Downloads/$name")}
+    }
     @Synchronized fun stop(){
         if(info.active)info=Ft8LogInfo(false,"Gespeichert: Downloads/$name")
         uri=null;seen.clear()

@@ -21,28 +21,34 @@ internal data class Ft8Line(val text:String,val call:String,val country:String,
         String(Character.toChars(0x1F1E6+(it-'A')))
     }.joinToString("")
 }
+internal data class TextDecodeLine(val sequence:Long,val text:String,val audioHz:Int,val variant:String){
+    init{require(sequence in 1L..4_294_967_295L&&text.isNotBlank()&&text.length<=255&&text.none{it.isISOControl()&&it!='\n'&&it!='\r'&&it!='\t'}&&audioHz in 0..4000&&variant in setOf("NORMAL","SLOW","FAST","TURBO","ULTRA","AUTO"))}
+    val key get()="js8:$sequence"
+}
+internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLine>):List<TextDecodeLine> = (old+recent).distinctBy{it.sequence}.takeLast(64)
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
-    val mode:String="FT8",val utcReady:Boolean?=null){
+    val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
-        require(mode in setOf("FT8","FT4")&&(mode!="FT4"||engine=="original"&&!offline))
+        require(mode in setOf("FT8","FT4","JS8")&&(mode!="FT4"||engine=="original"&&!offline)&&(mode!="JS8"||engine=="original"))
         require(hz==0L||hz in 1_800_000L..30_000_000L)
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
-        require(messages.size<=64)
+        require(messages.size<=64&&textLines.size<=64&&textDictionary in 0..6)
     }
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->"● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){
             "utc_required"->"UTC fehlt: Handy-Autozeit aktivieren oder Mini kurz mit WLAN/Internet synchronisieren."
             "receiver_busy"->"Empfänger am ATS Mini beschäftigt."
             "resources_timeout"->"Ressourcen konnten nicht rechtzeitig freigegeben werden."
-            "preset_not_confirmed"->"Gewählte FT8-Frequenz nicht bestätigt."
+            "preset_not_confirmed"->"Gewählte $mode-Frequenz nicht bestätigt."
             "decoder_start_failed"->"ATS Mini meldet fehlgeschlagenen $mode-Start."
             "decoder_ended"->"$mode am ATS Mini beendet."
             "connection_lost"->"Verbindung getrennt · letzte Empfangsdaten"
