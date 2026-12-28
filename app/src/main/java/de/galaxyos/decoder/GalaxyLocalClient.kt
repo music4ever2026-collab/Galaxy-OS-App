@@ -117,13 +117,18 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private val ft8Log=Ft8DownloadLog(context)
     val ft8LogInfo get()=ft8Log.info
     fun finishFt8Log()=ft8Log.stop()
-    suspend fun toggleFt8Log()=mutex.withLock{
+    suspend fun toggleFt8Log(allowed:()->Boolean={true}):Ft8LogInfo{
+        if(ft8Status?.sstv==true)return loadSstv(allowed)
+        return mutex.withLock{
         withContext(Dispatchers.IO){
             if(ft8Log.info.active)ft8Log.stop()
             else ft8Status?.let{if(it.hell)ft8Log.saveHell(it) else if(it.running&&appViewActive)ft8Log.start(it)}
             ft8Log.info
         }
     }
+    }
+    @Volatile var sstvSupported=false
+        private set
     @Volatile var ft4Supported=false
     @Volatile var js8Supported=false
         private set
@@ -149,7 +154,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     private fun request(path:String,body:String?=null,sendCredentials:Boolean=false,allowed:()->Boolean={true}):GalaxyHttpResponse =
         requestWithBody(path,body?.let{value->{value}},sendCredentials,allowed)
     private fun requestWithBody(path:String,body:(()->String)?,sendCredentials:Boolean,allowed:()->Boolean):GalaxyHttpResponse{
-        val readOnly=path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/ft8.json")
+        val imagePath=Regex("/app/sstv-row\\.json\\?generation=[0-9]{1,10}&row=[0-9]{1,3}").matches(path)
+        val readOnly=imagePath||path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/ft8.json")
         val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session","/app/ft8")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
         if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
@@ -320,6 +326,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             cwRttySupported=j.optBoolean("remote_cw_rtty",false)
             navtexSupported=j.optBoolean("remote_navtex",false)
             feldHellSupported=j.optBoolean("remote_feldhell",false)
+            sstvSupported=j.optBoolean("remote_sstv",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -339,6 +346,9 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val stream=receivedStream?:ft8Status?.takeIf{it.mode==mode}?.stream?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             val receivedHell=j.optJSONObject("hell")?.let{HellRaster(it.getInt("columns"),it.getInt("rows"),it.getInt("center_hz"),it.getInt("level"),it.getBoolean("activity"),it.getBoolean("paused"),it.getString("hex"))}
             val hell=receivedHell?:ft8Status?.takeIf{it.mode==mode}?.hellRaster?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
+            val incomingSstv=j.optJSONObject("sstv")?.let{SstvRemoteStatus(it.getInt("state"),it.getInt("mode"),it.getInt("rows"),it.getLong("generation"),it.getInt("offset_hz"),it.getBoolean("paused"))}
+            val sstv= incomingSstv?:ft8Status?.takeIf{it.mode==mode}?.sstvStatus?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
+            val lastImage=ft8Status?.takeIf{it.mode==mode}?.sstvImage
             val wspr=j.optJSONObject("wspr")
             val wsprStatus=wspr?.let{WsprRemoteStatus(it.getInt("stage"),it.getInt("outcome"),it.getLong("slot_utc"),it.getLong("countdown"),it.getLong("progress"),it.getLong("work"),it.getLong("aborted"))}
             val spot=wspr?.optJSONObject("result")?.let{runCatching{WsprSpot(it.getString("call"),it.getString("grid"),it.getLong("utc"),it.getInt("dbm"),it.getDouble("quality"),it.getDouble("audio_hz"),it.getDouble("dt"),it.getDouble("sync"),it.getInt("disagreements"))}.getOrNull()}
@@ -347,7 +357,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
                 j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
                 if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
-                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true),hell)
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true),hell,sstv,lastImage)
             ft8Checked=true;ft8Supported=true
             ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines);if(receivedStream!=null)ft8Log.appendStream(it,receivedStream);ft8Log.appendWspr(it,listOfNotNull(spot))}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
@@ -394,6 +404,41 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
            !remoteUtcClose(checked.startWall,checked.endWall,checked.elapsed,checked.json.optLong("utc_ms",0L)))
             throw GalaxyLocalError("Handy-UTC nicht sicher bestätigt. Bitte Mini per WLAN/Internet synchronisieren.")
     }
+    private suspend fun loadSstv(allowed:()->Boolean):Ft8LogInfo=withContext(Dispatchers.IO){
+        val initial=ft8Status
+        val status=initial?.sstvStatus
+        if(initial==null||status==null||!initial.running||!status.complete||!appViewActive||!allowed())return@withContext ft8Log.imageNotice("Nur ein vollständig empfangenes Bild kann geladen werden.")
+        // One explicit user request, at most 64 small row requests; release mutex
+        // between chunks so normal polling/stop remains possible. No retry loop.
+        val pixels=IntArray(320*status.height)
+        val deadline=SystemClock.elapsedRealtime()+90_000L
+        try{
+            var row=0
+            val sessionToken=appToken
+            while(row<status.height){
+                currentCoroutineContext().ensureActive()
+                val count=minOf(4,status.height-row)
+                val chunk=mutex.withLock{
+                    fun permitted()=allowed()&&isActive&&appViewActive&&appToken==sessionToken&&ft8Status?.running==true&&ft8Status?.mode==initial.mode&&ft8Status?.sstvStatus?.generation==status.generation
+                    if(!permitted()||SystemClock.elapsedRealtime()>deadline)throw GalaxyLocalError("Bildübertragung abgebrochen.")
+                    val response=request("/app/sstv-row.json?generation=${status.generation}&row=$row",sendCredentials=authenticated,allowed={permitted()})
+                    if(response.code!=200)throw GalaxyLocalError("Bild nicht mehr vollständig verfügbar. Bitte auf ein neues Bild warten.")
+                    val j=JSONObject(response.body)
+                    require(j.getInt("version")==1&&j.getBoolean("valid")&&j.getLong("generation")==status.generation&&j.getInt("mode")==status.mode&&j.getInt("row")==row&&j.getInt("count")==count)
+                    decodeSstvRows(j.getString("hex"),count)
+                }
+                chunk.copyInto(pixels,row*320);row+=count
+                delay(75)
+            }
+            mutex.withLock{
+                if(!allowed()||!isActive||!appViewActive||appToken!=sessionToken||ft8Status?.mode!=initial.mode||ft8Status?.running!=true)throw GalaxyLocalError("Bildübertragung abgebrochen.")
+                val image=SstvRemoteImage(status,pixels)
+                ft8Status=ft8Status?.copy(sstvImage=image)
+                ft8Log.saveSstv(initial.hz,image)
+            }
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(error:Exception){ft8Log.imageNotice(if(error is GalaxyLocalError)error.message.orEmpty() else "Bildübertragung nicht vollständig oder unterbrochen. Kein Teilbild gespeichert.")}
+    }
     suspend fun startFt8(hz:Long,engine:String,mode:String="FT8",allowed:()->Boolean)=mutex.withLock{
         withContext(Dispatchers.IO){
             require(engine=="original"||engine=="fft")
@@ -409,6 +454,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode in sstvModes&&!sstvSupported)throw GalaxyLocalError("SSTV benötigt neuere Galaxy OS Firmware.")
             if(mode=="FELDHELL"&&!feldHellSupported)throw GalaxyLocalError("Feld-Hell benötigt neuere Galaxy OS Firmware.")
             if(mode=="NAVTEX"&&!navtexSupported)throw GalaxyLocalError("NAVTEX benötigt neuere Galaxy OS Firmware.")
             if(mode in setOf("CW","RTTY")&&!cwRttySupported)throw GalaxyLocalError("CW/RTTY benötigt neuere Galaxy OS Firmware.")

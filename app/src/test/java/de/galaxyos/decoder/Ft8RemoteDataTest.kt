@@ -123,4 +123,16 @@ class Ft8RemoteDataTest{
         assertFalse(phoneUtcProbeValid(now,now+5000,50))
         assertFalse(remoteUtcClose(now,now+60,60,now+1500))
     }
+    @org.junit.Test fun sstvCompleteRows(){
+        val st=SstvRemoteStatus(3,1,240,2,0,false)
+        org.junit.Assert.assertTrue(st.complete)
+        org.junit.Assert.assertFalse(SstvRemoteStatus(2,1,239,2,0,false).complete)
+        val row=decodeSstvRows("f80007e0001f"+"0000".repeat(317),1)
+        org.junit.Assert.assertEquals(0xffff0000.toInt(),row[0])
+        org.junit.Assert.assertEquals(0xff00ff00.toInt(),row[1])
+        org.junit.Assert.assertEquals(0xff0000ff.toInt(),row[2])
+        org.junit.Assert.assertTrue(runCatching{decodeSstvRows("00",1)}.isFailure)
+        org.junit.Assert.assertFalse(validRemoteDecoderHz(14074000L,"SSTV"))
+        org.junit.Assert.assertTrue(validRemoteDecoderHz(3735000L,"SSTV_M1"))
+    }
 }

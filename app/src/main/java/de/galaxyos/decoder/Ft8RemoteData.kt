@@ -29,10 +29,29 @@ internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLi
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
 internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
 internal val navtexDialHz=setOf(489_000L,517_000L,4_209_000L)
-internal fun validRemoteDecoderHz(hz:Long,mode:String)=if(mode=="NAVTEX")hz in navtexDialHz else hz in 1_800_000L..30_000_000L
+internal val sstvModes=setOf("SSTV","SSTV_M1")
+internal val sstvDialHz=setOf(3_735_000L,3_845_000L,7_165_000L,7_171_000L,14_230_000L,21_340_000L,28_680_000L)
+internal fun validRemoteDecoderHz(hz:Long,mode:String)=when(mode){"NAVTEX"->hz in navtexDialHz;in sstvModes->hz in sstvDialHz;else->hz in 1_800_000L..30_000_000L}
 internal val legacyTextModes=setOf("CW","RTTY","NAVTEX")
 internal val streamModes=pskModes+oliviaModes+legacyTextModes+setOf("HFAPRS")
-internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR","FELDHELL")+streamModes
+internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR","FELDHELL")+streamModes+sstvModes
+internal data class SstvRemoteStatus(val state:Int,val mode:Int,val rows:Int,val generation:Long,val offsetHz:Int,val paused:Boolean){
+    val height get()=if(mode==1)240 else 256
+    val label get()=if(mode==1)"Robot36" else "Martin M1"
+    val complete get()=state==3&&rows==height&&generation>0
+    init{require(state in 0..3&&mode in 0..1&&rows in 0..height&&generation in 0L..4_294_967_295L&&offsetHz in -32768..32767)}
+}
+internal class SstvRemoteImage(val status:SstvRemoteStatus,val pixels:IntArray){
+    init{require(status.complete&&pixels.size==320*status.height)}
+}
+internal fun decodeSstvRows(hex:String,count:Int):IntArray{
+    require(count in 1..4&&hex.length==320*4*count&&hex.all{it in '0'..'9'||it in 'a'..'f'})
+    return IntArray(320*count){i->
+        val v=hex.substring(i*4,i*4+4).toInt(16)
+        val r=(v shr 11) and 31;val g=(v shr 5) and 63;val b=v and 31
+        0xff000000.toInt() or (((r shl 3) or (r shr 2)) shl 16) or (((g shl 2) or (g shr 4)) shl 8) or ((b shl 3) or (b shr 2))
+    }
+}
 /** Exactly the Mini's bounded printer columns, no OCR or spectrum. */
 internal data class HellRaster(val columns:Int,val rows:Int,val centerHz:Int,val level:Int,val activity:Boolean,val paused:Boolean,val hex:String){
     init{require(columns in 0..144&&rows==14&&centerHz in 400..1700&&level in 0..255&&hex.length==columns*30&&hex.all{it in '0'..'9'||it in 'a'..'f'})
@@ -69,7 +88,7 @@ internal fun mergeWsprSpots(old:List<WsprSpot>,recent:List<WsprSpot>)=(old+recen
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
     val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
-    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true,val hellRaster:HellRaster?=null){
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true,val hellRaster:HellRaster?=null,val sstvStatus:SstvRemoteStatus?=null,val sstvImage:SstvRemoteImage?=null){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
@@ -78,6 +97,7 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
         require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }
+    val sstv get()=mode in sstvModes
     val hell get()=mode=="FELDHELL"
     val psk get()=mode in pskModes
     val legacyText get()=mode in legacyTextModes
@@ -85,11 +105,11 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
     val wspr get()=mode=="WSPR"
     val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes
-    val textMode get()=streamMode||mode=="JS8"||hell
+    val textMode get()=streamMode||mode=="JS8"||hell||sstv
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->if(hell){when{hellRaster==null->"Feld-Hell · Empfänger startet …";hellRaster.paused->"Feld-Hell · pausiert";hellRaster.activity->"● Feld-Hell LIVE · Signal erkannt";else->"● Feld-Hell LIVE · warte auf Signal"}} else if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(sstv){sstvStatus?.let{st->when(st.state){1->"SSTV · ${st.label} · Empfang ${st.rows}/${st.height}";2->"SSTV · Teilbild (${st.rows}/${st.height})";3->"SSTV · ${st.label} · vollständiges Bild";else->"SSTV · warte auf VIS"}}?:"SSTV · Empfänger startet …"} else if(hell){when{hellRaster==null->"Feld-Hell · Empfänger startet …";hellRaster.paused->"Feld-Hell · pausiert";hellRaster.activity->"● Feld-Hell LIVE · Signal erkannt";else->"● Feld-Hell LIVE · warte auf Signal"}} else if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){

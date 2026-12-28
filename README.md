@@ -84,3 +84,8 @@ Bei FT8 zeigt die kompakte Empfangsübersicht den SNR der zuletzt tatsächlich d
 
 ### Preview #16 – FT4 und UTC vom Handy (Firmware #235+)
 FT4 nutzt die vorhandene Original-Routine des ATS Mini. Nur für eine ausdrücklich gestartete App-FT4-Sitzung darf das WLAN aktiv bleiben; FT4 benötigt gültige UTC. Wenn die Uhr fehlt und die automatische Handyzeit aktiv ist, prüft die App die lokale Übertragungsverzögerung, überträgt UTC in Millisekunden und verifiziert sie über einen erneuten Geräteabruf, bevor sie FT4 startet. Keine Uhränderung während laufender Decoder und keine Überschreibung einer vorhandenen gültigen Geräte-UTC. Bei unsicherer Zeit Hinweis auf automatische Handy-Uhr bzw. Mini-WLAN/Internet/NTP. Bestehende FT8-Funktionen und alte Firmware bleiben kompatibel; FT4 braucht #235. Kein App-Waterfall, echtes Ergebnis-Cockpit, QTH, Karte, Lautstärke und Log auch FT4. Die sichtbare FT4-Funktion ist kein Beweis erfolgreicher Funkdekodierung; Praxistest steht aus. Weitere vorhandene Decoder folgen nach individueller Ressourcen-/UTC-/Netzwerkprüfung.
+
+### SSTV (Preview #25)
+- [x] Robot36 (default) and Martin M1 use the real original Mini decoder. Seven native sideband presets, real VIS/rows/gaps, no waterfall.
+- [x] Explicit complete-image retrieval only, max four RGB565 rows per request, generation and row/count validation. Display last complete image; PNG to Downloads, no new permission. Never save a partial transfer. Stop and ordinary polling may proceed between requests.
+- [ ] CI and device tests: actual Robot36/Martin M1 receive, image colors/row order, WLAN gap tolerance, save, volume, stop and lease cleanup.
