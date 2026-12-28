@@ -28,11 +28,13 @@ internal data class TextDecodeLine(val sequence:Long,val text:String,val audioHz
 internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLine>):List<TextDecodeLine> = (old+recent).distinctBy{it.sequence}.takeLast(64)
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
 internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
-internal val legacyTextModes=setOf("CW","RTTY")
+internal val navtexDialHz=setOf(489_000L,517_000L,4_209_000L)
+internal fun validRemoteDecoderHz(hz:Long,mode:String)=if(mode=="NAVTEX")hz in navtexDialHz else hz in 1_800_000L..30_000_000L
+internal val legacyTextModes=setOf("CW","RTTY","NAVTEX")
 internal val streamModes=pskModes+oliviaModes+legacyTextModes+setOf("HFAPRS")
 internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR")+streamModes
-internal data class DecoderTextStream(val text:String,val toneHz:Int?,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null,val wpm:Int?=null,val baud:Double?=null,val markHz:Double?=null,val spaceHz:Double?=null,val polarity:Int?=null){
-    init{require(text.length<=(if(baud!=null)512 else if(packetSequence!=null)416 else 384)&&(toneHz==null||toneHz in 300..2000)&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L)&&(wpm==null||wpm in 0..1000)&&(baud==null||baud.isFinite()&&baud in 40.0..55.0)&&(markHz==null||markHz.isFinite()&&markHz in 0.0..3000.0)&&(spaceHz==null||spaceHz.isFinite()&&spaceHz in 0.0..3000.0)&&(polarity==null||polarity in 0..1))}
+internal data class DecoderTextStream(val text:String,val toneHz:Int?,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null,val wpm:Int?=null,val baud:Double?=null,val markHz:Double?=null,val spaceHz:Double?=null,val polarity:Int?=null,val navSynced:Boolean?=null,val navStation:String?=null,val navType:String?=null,val navSerial:Int?=null,val navOpen:Boolean?=null){
+    init{require(text.length<=(if(baud!=null||navSynced!=null)512 else if(packetSequence!=null)416 else 384)&&(toneHz==null||toneHz in 300..2000)&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L)&&(wpm==null||wpm in 0..1000)&&(baud==null||baud.isFinite()&&baud in 40.0..55.0)&&(markHz==null||markHz.isFinite()&&markHz in 0.0..3000.0)&&(spaceHz==null||spaceHz.isFinite()&&spaceHz in 0.0..3000.0)&&(polarity==null||polarity in 0..1)&&(navStation==null||navStation.matches(Regex("[A-Z-]")))&&(navType==null||navType.matches(Regex("[A-Z-]")))&&(navSerial==null||navSerial in 0..99))}
 }
 internal data class WsprSpot(val call:String,val grid:String,val utc:Long,val dbm:Int,val quality:Double,val audioHz:Double,val dt:Double,val sync:Double,val disagreements:Int){
     init{require(call.matches(Regex("[A-Z0-9]{2,6}"))&&normalizeLocator(grid)==grid&&grid.length==4&&utc in 1_700_000_000L..4_102_444_800L&&dbm in 0..60&&dbm%10 in setOf(0,3,7)&&quality.isFinite()&&audioHz.isFinite()&&audioHz in 0.0..3000.0&&dt.isFinite()&&sync.isFinite()&&disagreements in 0..255)}
@@ -52,7 +54,7 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
         require(mode in remoteDecoderModes&&(mode !in setOf("FT4","WSPR")||engine=="original"&&!offline)&&(mode=="FT8"||engine=="original"))
-        require(hz==0L||hz in 1_800_000L..30_000_000L)
+        require(hz==0L||validRemoteDecoderHz(hz,mode))
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
         require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }

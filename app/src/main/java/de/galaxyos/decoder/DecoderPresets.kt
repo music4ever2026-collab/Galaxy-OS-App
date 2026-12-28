@@ -14,6 +14,7 @@ data class DecoderPreset(
 }
 /** Only the supported existing receive-only tune command; no decoder, BFO
  * profile or filter changes. Unsupported low-frequency SSB remains local. */
+internal fun DecoderPreset.navtexRemotePreset()=mode=="NAVTEX"&&modulation=="USB"&&dialHz.toLong() in navtexDialHz
 internal fun DecoderPreset.radioTune():GalaxyCommand.Tune? {
     val radioMode=runCatching{GalaxyMode.valueOf(modulation)}.getOrNull()?:return null
     val hz=dialHz.toLong()

@@ -31,9 +31,9 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     HorizontalDivider(color=GridBlue)
     val mode=if(state?.busy==true)state.mode else preset?.mode?:"FT8"
     Text("$mode-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
-    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";"WSPR"->"mit WSPR-App-Schnittstelle";in legacyTextModes->"mit CW/RTTY-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
+    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";"WSPR"->"mit WSPR-App-Schnittstelle";"NAVTEX"->"mit NAVTEX-App-Schnittstelle";in legacyTextModes->"mit CW/RTTY-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
     val command=preset?.radioTune()
-    val tuned=command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
+    val tuned=if(mode=="NAVTEX")preset?.navtexRemotePreset()==true&&live!=null else command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
     val active=state?.busy==true
     if(mode=="FT8")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         FilterChip(selected=engine=="original",onClick={onEngine("original")},enabled=!active&&!busy,label={Text("FT8 Original")})
@@ -44,7 +44,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("$mode starten")}
     if(!active&&!tuned)Text("Zuerst gewählte $mode-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(hint.isNotBlank())Text(hint,color=Cyan,style=MaterialTheme.typography.bodySmall)
-    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";"WSPR"->"WSPR · exakte UTC erforderlich, 120-s-Empfangsfenster. Handyzeit wird vor dem Start wie bei FT4 geprüft.";"CW"->"Morse · Original-Empfänger mit tatsächlicher WPM-Anzeige, kein Wasserfall.";"RTTY"->"RTTY · Original-Empfänger mit 45.45/50 Baud je Frequenz, automatischer BFO-Suche, kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
+    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";"WSPR"->"WSPR · exakte UTC erforderlich, 120-s-Empfangsfenster. Handyzeit wird vor dem Start wie bei FT4 geprüft.";"CW"->"Morse · Original-Empfänger mit tatsächlicher WPM-Anzeige, kein Wasserfall.";"NAVTEX"->"SITOR-B · 100 Baud, 170 Hz Shift. Der eigene NAVTEX-Empfänger stellt den USB-Dial ein; kein Wasserfall.";"RTTY"->"RTTY · Original-Empfänger mit 45.45/50 Baud je Frequenz, automatischer BFO-Suche, kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -89,6 +89,7 @@ private fun DecoderStreamCard(state:Ft8RemoteStatus){
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
             val detail=when(state.mode){
                 "CW"->stream?.wpm?.takeIf{it>0}?.let{"$it WPM"}?:"WPM —"
+                "NAVTEX"->"100 Bd · SITOR-B"
                 "RTTY"->stream?.baud?.let{"%.2f Bd".format(Locale.US,it)}?:"Baud —"
                 else->"${stream?.toneHz?:"—"} Hz"
             }
@@ -96,7 +97,10 @@ private fun DecoderStreamCard(state:Ft8RemoteStatus){
             if(stream!=null){
                 val metric=stream.level?.let{"Pegel $it (ADC)"}?:stream.quality?.let{"FEC-Qualität %.1f".format(Locale.US,it)}?:"—"
                 if(state.mode=="CW")Text("$metric · Audio-Lücken nicht gemessen",color=Muted)
-                else if(state.mode=="RTTY"){
+                else if(state.mode=="NAVTEX"){
+                    Text((if(stream.navSynced==true)"SITOR-B synchron" else "Suche Synchronisation")+" · "+(if(stream.polarity==1)"Reverse" else "Normal"),color=Muted)
+                    if(stream.navStation!=null&&stream.navStation!="-")Text("Senderkennung ${stream.navStation} · Typ ${stream.navType?:"—"} · Nr. ${stream.navSerial?.toString()?.padStart(2,'0')?:"—"} · "+(if(stream.navOpen==true)"Empfang läuft" else "Nachricht beendet"),color=Cyan)
+                }else if(state.mode=="RTTY"){
                     val mark=stream.markHz?.takeIf{it>0}?.let{"%.1f Hz".format(Locale.US,it)}?:"—"
                     val space=stream.spaceHz?.takeIf{it>0}?.let{"%.1f Hz".format(Locale.US,it)}?:"—"
                     Text("$metric · Mark $mark · Space $space · "+(if(stream.polarity==1)"Reverse" else "Normal"),color=Muted)

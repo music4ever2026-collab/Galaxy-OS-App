@@ -264,3 +264,9 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Actual Morse WPM/ADC/signal or RTTY baud/mark/space/polarity/ADC/signal and bounded genuine text. No invented FFT, SNR, tone or gap count. Audio gaps not tracked by these engines, display —. Volume, portrait/fullscreen, Downloads log with overlapping snapshots.
 - [ ] CI, real device RX, stop/lease/volume/BFO restore and stability; no manual build or hardware test started.
 - [ ] NAVTEX, Feld-Hell, SSTV, WEFAX remain open.
+
+## NAVTEX remote (Dev)
+- [x] NAVTEX SITOR-B 100 Bd on original three dial presets. Selection only, tuning on explicit Start through dedicated Mini receiver (no generic MF USB tune). Separate capability, exact dial validation; other modes unchanged.
+- [x] True signal and synchronization status, station identifier, subject code, message number/open state, polarity, bounded 512-character text. No guessed country, SNR, audio gap count or spectrum. Scrollable text, volume, Downloads observation log, no new permissions. Earlier #22 CI green, physical tests outstanding.
+- [ ] CI and real-device reception, MF restore, stop/lease/volume tests. No manual Actions/flash/hardware test initiated.
+- [ ] Feld-Hell, SSTV and WEFAX remain open.

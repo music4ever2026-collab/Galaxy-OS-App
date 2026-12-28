@@ -87,6 +87,14 @@ class Ft8RemoteDataTest{
         assertEquals(listOf(spot),mergeWsprSpots(listOf(spot),listOf(spot)))
         assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14095600,"fft","WSPR")}
     }
+    @Test fun navtexUsesOnlyScopedDialsAndGenuineHeader(){
+        for(hz in navtexDialHz)assertTrue(validRemoteDecoderHz(hz,"NAVTEX"))
+        assertFalse(validRemoteDecoderHz(490000L,"NAVTEX"))
+        assertFalse(validRemoteDecoderHz(517000L,"FT8"))
+        assertFalse(GalaxyControlMath.valid(517000L,GalaxyMode.USB))
+        val s=Ft8RemoteStatus.queued(517000L,"original","NAVTEX").copy(state="active",stream=DecoderTextStream("A".repeat(512),null,null,true,null,navSynced=true,navStation="A",navType="B",navSerial=12,navOpen=true),gapsAvailable=false)
+        assertTrue(s.streamMode);assertEquals("—",s.gapLabel);assertEquals("A",s.stream?.navStation)
+    }
     @Test fun cwRttyHaveRealMetricsAndNoInventedGapCount(){
         val cw=Ft8RemoteStatus.queued(7030000,"original","CW").copy(state="active",stream=DecoderTextStream("CQ CQ",null,21,true,null,wpm=18),gapsAvailable=false)
         assertTrue(cw.legacyText&&cw.streamMode);assertEquals("—",cw.gapLabel);assertEquals(18,cw.stream?.wpm)

@@ -185,6 +185,10 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     fun tunePreset(id:String){
         val preset=decoderPresets.firstOrNull{it.id==id}?:return
         presetId=id
+        if(preset.navtexRemotePreset()){
+            decoderTuneStatus="NAVTEX-Vorwahl · Der Mini stimmt beim Start seinen eigenen Empfänger ab."
+            return
+        }
         val command=preset.radioTune()
         if(command==null){
             decoderTuneStatus="Diese Frequenz ist über die bestehende Radio-API noch nicht abstimmbar."
@@ -206,7 +210,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         val current=client?:return
         if(!foreground||selectedTab!=1||busy||!appViewActive||!ft8Supported||(!stop&&!fresh()))return
         val command=preset?.radioTune()
-        if(!stop&&((preset?.mode !in remoteDecoderModes)||command==null||live?.hz!=command.hz||live?.mode!=command.mode||
+        val navtex=preset?.navtexRemotePreset()==true&&current.navtexSupported
+        if(!stop&&((preset?.mode !in remoteDecoderModes)||(!navtex&&(command==null||live?.hz!=command.hz||live?.mode!=command.mode))||
                 ft8State?.busy==true||current.ft8Status?.busy==true)){
             ft8Hint="Bitte erst die gewählte Decoderfrequenz vom ATS Mini bestätigen lassen."
             return
@@ -219,7 +224,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         operation=scope.launch{
             try{
                 if(stop)current.stopFt8{allowed()}
-                else current.startFt8(command!!.hz,if(preset?.mode!="FT8")"original" else engine,preset?.mode?:"FT8"){allowed()&&fresh()}
+                else current.startFt8(if(navtex)preset!!.dialHz.toLong() else command!!.hz,if(preset?.mode!="FT8")"original" else engine,preset?.mode?:"FT8"){allowed()&&fresh()}
                 ensureActive()
                 if(allowed()&&client===current){
                     ft8State=current.ft8Status;ft8Hint=if(stop)"Warte auf Stopp-Bestätigung …" else "Warte auf Decoder-Bestätigung …"
@@ -518,7 +523,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,
-                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,js8Supported=client?.js8Supported==true,pskSupported=client?.pskSupported==true,oliviaSupported=client?.oliviaSupported==true,aprsSupported=client?.aprsSupported==true,wsprSupported=client?.wsprSupported==true,cwRttySupported=client?.cwRttySupported==true,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
+                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,js8Supported=client?.js8Supported==true,pskSupported=client?.pskSupported==true,oliviaSupported=client?.oliviaSupported==true,aprsSupported=client?.aprsSupported==true,wsprSupported=client?.wsprSupported==true,cwRttySupported=client?.cwRttySupported==true,navtexSupported=client?.navtexSupported==true,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
                         2 -> MapPanel(europe, onEurope = { europe = it },own=own,stations=remember(ft8State?.messages){heardFromFt8(ft8State?.messages.orEmpty())},qth=qth,onQth={qthDialog=true})
                     }
                 }
