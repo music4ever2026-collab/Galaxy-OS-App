@@ -54,6 +54,16 @@ class Ft8RemoteDataTest{
         assertTrue(live.label.contains("JS8"))
         assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(7078000,"fft","JS8")}
     }
+    @Test fun pskTextDoesNotInventSlots(){
+        for(mode in pskModes){
+            val queued=Ft8RemoteStatus.queued(14070000,"original",mode)
+            val live=queued.copy(state="active",stream=DecoderTextStream("CQ CQ",1000,18,true,1.3))
+            assertTrue(live.psk&&live.textMode&&live.messages.isEmpty())
+            assertEquals("CQ CQ",live.stream?.text)
+            assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14070000,"fft",mode)}
+        }
+        assertThrows(IllegalArgumentException::class.java){DecoderTextStream("A".repeat(385),1000,18,true,0.0)}
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)

@@ -127,6 +127,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile var ft4Supported=false
     @Volatile var js8Supported=false
         private set
+    @Volatile var pskSupported=false
+        private set
     private var phoneClockSupported=false
     @Volatile var ft8VolumeSupported=false
         private set
@@ -304,6 +306,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             ft8VolumeSupported=j.optBoolean("volume_control",false)
             ft4Supported=j.optBoolean("remote_ft4",false)
             js8Supported=j.optBoolean("remote_js8",false)
+            pskSupported=j.optBoolean("remote_psk",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -317,13 +320,17 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             }.getOrNull()}
             val old=ft8Status?.takeIf{it.mode==mode}?.messages.orEmpty()
             val oldText=ft8Status?.takeIf{it.mode==mode}?.textLines.orEmpty()
+            val receivedStream=j.optJSONObject("stream")?.let{data->
+                DecoderTextStream(data.getString("text"),data.getInt("tone_hz"),data.getInt("level"),data.getBoolean("locked"),data.getDouble("error_hz"))
+            }
+            val stream=receivedStream?:ft8Status?.takeIf{it.mode==mode}?.stream?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             ft8Status=Ft8RemoteStatus(resolved,j.getString("reason").take(40),j.getString("engine"),
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
                 j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
                 if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
-                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0))
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream)
             ft8Checked=true;ft8Supported=true
-            ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines)}
+            ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines);if(receivedStream!=null)ft8Log.appendStream(it,receivedStream)}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
         }catch(error:Exception){
             // Loss of an FT8 status is not a new successful start. Never
@@ -371,7 +378,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     suspend fun startFt8(hz:Long,engine:String,mode:String="FT8",allowed:()->Boolean)=mutex.withLock{
         withContext(Dispatchers.IO){
             require(engine=="original"||engine=="fft")
-            require(mode in setOf("FT8","FT4","JS8")&&(mode=="FT8"||engine=="original"))
+            require(mode in remoteDecoderModes&&(mode=="FT8"||engine=="original"))
             require(hz in 1_800_000L..30_000_000L)
             if(!verified||!appViewActive||!ft8Supported||ft8Status?.busy==true||!allowed()||!isActive)
                 throw GalaxyLocalError("FT8-Start nicht freigegeben.")
@@ -382,6 +389,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode in pskModes&&!pskSupported)throw GalaxyLocalError("PSK benötigt neuere Galaxy OS Firmware.")
             ft8Log.stop();ft8Status=Ft8RemoteStatus.queued(hz,engine,mode);ft8StopPending=false
             val response=request("/app/ft8","action=start&freq=$hz&engine=$engine&mode=$mode",authenticated,{allowed()&&isActive&&appViewActive})
             if(response.code!=202){

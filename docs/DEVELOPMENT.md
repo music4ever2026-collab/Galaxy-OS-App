@@ -233,3 +233,9 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Begrenzte echte Textzeilen mit Sequenz aus Firmware, Audio-Hz und JS8-Variante. Keine künstlichen FT8-SNR-, Länder-, Slot- oder Locatorwerte. Max. vier Karten im Hochformat, scrollbar bis 64 echte Texte im Vollbild.
 - [x] Downloads-Log im JS8-Textformat, ohne zusätzliche Berechtigungen. Vorhandenes FT8/FT4-Protokoll bleibt kompatibel.
 - [ ] CI und echte Hardware: JS8 vorbereiten, Empfang, Audio-Lücken/WDT, Abbruch beim Start, Lease-Verlust sowie Rückkehr zu FT8/FT4. Weitere Decoder nach einzeln geprüfter WLAN-Freigabe.
+
+## PSK31 / PSK63 / PSK125 (28.12.2026)
+- [x] Firmware #237 / App #17 als grüne Basis. Neuer Capability-Guard remote_psk, vorhandene USB-Presets, vorhandene Originalroutine auf dem Mini, keine UTC-Pflicht und keine FFT-Abfrage. Kein Start bei alter Firmware.
+- [x] Echte begrenzte Textausschnitte, Pegel (ADC-Einheiten), Lock, Audio-Ton und Abweichung/Lücken statt FT8-Slots/Flaggen/Fantasie-SNR. Scrollbares Vollbild, Volumeregler und Downloads-Log. Das Log enthält aufeinanderfolgende geänderte, möglicherweise überlappende Textausschnitte, noch keinen lückenlosen Zeichenstrom; 1000-Hz-Ton zunächst wie lokaler Default. Kein neuer Berechtigungsbedarf.
+- [x] Host-Test für PSK-Mode/Engine und begrenzte Textdaten ergänzt. Keine Geräteprüfung behauptet.
+- [ ] Automatischen Dev-Build prüfen; echte PSK31/63/125-Empfangs-, Stop-, Lautstärke-, Log-, Layout- und WLAN/Watchdog-Tests; FT8/FT4/JS8 Regression. Tonwahl aus App später gezielt ergänzen. Main unberührt.
