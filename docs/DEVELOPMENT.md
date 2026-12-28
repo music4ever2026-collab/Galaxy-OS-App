@@ -258,3 +258,9 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Actual 120-s countdown/receive/analysis/outcome, rejected slots and audio gaps. Observed Type-1 results: callsign, locator, reported TX dBm, audio Hz, DT, decoder quality/sync (not RF SNR). Bounded history, distances and Downloads log; no FFT/spot uploads.
 - [x] App #20 CI stopped in dependency resolution (Maven HTTP 429), no source-level compiler result; build again through this coherent package with unchanged dependency config. HF APRS remains included.
 - [ ] CI and physical receiving/UTC/volume/abort/lease tests; WSPR is timing-sensitive and existing gap/clock-change rejects remain active.
+
+## CW and RTTY remote (Dev)
+- [x] Nine original CW and ten RTTY USB presets including 50 Bd Pinneberg, 45.45 Bd amateur preset selection. Existing RTTY automatic BFO search, no changes to capture/DSP.
+- [x] Actual Morse WPM/ADC/signal or RTTY baud/mark/space/polarity/ADC/signal and bounded genuine text. No invented FFT, SNR, tone or gap count. Audio gaps not tracked by these engines, display —. Volume, portrait/fullscreen, Downloads log with overlapping snapshots.
+- [ ] CI, real device RX, stop/lease/volume/BFO restore and stability; no manual build or hardware test started.
+- [ ] NAVTEX, Feld-Hell, SSTV, WEFAX remain open.

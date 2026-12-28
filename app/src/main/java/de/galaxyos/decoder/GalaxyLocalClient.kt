@@ -131,6 +131,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile var oliviaSupported=false
     @Volatile var aprsSupported=false
     @Volatile var wsprSupported=false
+    @Volatile var cwRttySupported=false
         private set
     private var phoneClockSupported=false
     @Volatile var ft8VolumeSupported=false
@@ -313,6 +314,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             oliviaSupported=j.optBoolean("remote_olivia",false)
             aprsSupported=j.optBoolean("remote_aprs",false)
             wsprSupported=j.optBoolean("remote_wspr",false)
+            cwRttySupported=j.optBoolean("remote_cw_rtty",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -327,7 +329,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val old=ft8Status?.takeIf{it.mode==mode}?.messages.orEmpty()
             val oldText=ft8Status?.takeIf{it.mode==mode}?.textLines.orEmpty()
             val receivedStream=j.optJSONObject("stream")?.let{data->
-                DecoderTextStream(data.getString("text"),data.getInt("tone_hz"),if(data.has("level"))data.getInt("level")else null,data.getBoolean("locked"),if(data.has("error_hz"))data.getDouble("error_hz")else null,if(data.has("quality"))data.getDouble("quality")else null,if(data.has("overflows"))data.getLong("overflows")else null,if(data.has("packet_sequence"))data.getLong("packet_sequence")else null,if(data.has("crc_errors"))data.getLong("crc_errors")else null)
+                DecoderTextStream(data.getString("text"),if(data.has("tone_hz"))data.getInt("tone_hz")else null,if(data.has("level"))data.getInt("level")else null,data.getBoolean("locked"),if(data.has("error_hz"))data.getDouble("error_hz")else null,if(data.has("quality"))data.getDouble("quality")else null,if(data.has("overflows"))data.getLong("overflows")else null,if(data.has("packet_sequence"))data.getLong("packet_sequence")else null,if(data.has("crc_errors"))data.getLong("crc_errors")else null,if(data.has("wpm"))data.getInt("wpm")else null,if(data.has("baud"))data.getDouble("baud")else null,if(data.has("mark_hz"))data.getDouble("mark_hz")else null,if(data.has("space_hz"))data.getDouble("space_hz")else null,if(data.has("polarity"))data.getInt("polarity")else null)
             }
             val stream=receivedStream?:ft8Status?.takeIf{it.mode==mode}?.stream?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             val wspr=j.optJSONObject("wspr")
@@ -338,7 +340,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
                 j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
                 if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
-                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots)
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true))
             ft8Checked=true;ft8Supported=true
             ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines);if(receivedStream!=null)ft8Log.appendStream(it,receivedStream);ft8Log.appendWspr(it,listOfNotNull(spot))}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
@@ -400,6 +402,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode in legacyTextModes&&!cwRttySupported)throw GalaxyLocalError("CW/RTTY benötigt neuere Galaxy OS Firmware.")
             if(mode=="HFAPRS"&&!aprsSupported)throw GalaxyLocalError("HF APRS benötigt neuere Galaxy OS Firmware.")
             if(mode in oliviaModes&&!oliviaSupported)throw GalaxyLocalError("Olivia/Contestia benötigt neuere Galaxy OS Firmware.")
             if(mode in pskModes&&!pskSupported)throw GalaxyLocalError("PSK benötigt neuere Galaxy OS Firmware.")

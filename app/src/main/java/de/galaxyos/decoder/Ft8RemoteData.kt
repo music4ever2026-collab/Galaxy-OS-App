@@ -28,10 +28,11 @@ internal data class TextDecodeLine(val sequence:Long,val text:String,val audioHz
 internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLine>):List<TextDecodeLine> = (old+recent).distinctBy{it.sequence}.takeLast(64)
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
 internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
-internal val streamModes=pskModes+oliviaModes+setOf("HFAPRS")
+internal val legacyTextModes=setOf("CW","RTTY")
+internal val streamModes=pskModes+oliviaModes+legacyTextModes+setOf("HFAPRS")
 internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR")+streamModes
-internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null){
-    init{require(text.length<=(if(packetSequence==null)384 else 416)&&toneHz in 300..2000&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L))}
+internal data class DecoderTextStream(val text:String,val toneHz:Int?,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null,val wpm:Int?=null,val baud:Double?=null,val markHz:Double?=null,val spaceHz:Double?=null,val polarity:Int?=null){
+    init{require(text.length<=(if(baud!=null)512 else if(packetSequence!=null)416 else 384)&&(toneHz==null||toneHz in 300..2000)&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L)&&(wpm==null||wpm in 0..1000)&&(baud==null||baud.isFinite()&&baud in 40.0..55.0)&&(markHz==null||markHz.isFinite()&&markHz in 0.0..3000.0)&&(spaceHz==null||spaceHz.isFinite()&&spaceHz in 0.0..3000.0)&&(polarity==null||polarity in 0..1))}
 }
 internal data class WsprSpot(val call:String,val grid:String,val utc:Long,val dbm:Int,val quality:Double,val audioHz:Double,val dt:Double,val sync:Double,val disagreements:Int){
     init{require(call.matches(Regex("[A-Z0-9]{2,6}"))&&normalizeLocator(grid)==grid&&grid.length==4&&utc in 1_700_000_000L..4_102_444_800L&&dbm in 0..60&&dbm%10 in setOf(0,3,7)&&quality.isFinite()&&audioHz.isFinite()&&audioHz in 0.0..3000.0&&dt.isFinite()&&sync.isFinite()&&disagreements in 0..255)}
@@ -46,7 +47,7 @@ internal fun mergeWsprSpots(old:List<WsprSpot>,recent:List<WsprSpot>)=(old+recen
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
     val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
-    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList()){
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
@@ -56,6 +57,8 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }
     val psk get()=mode in pskModes
+    val legacyText get()=mode in legacyTextModes
+    val gapLabel get()=if(gapsAvailable&&!legacyText)dropped.toString()else "—"
     val wspr get()=mode=="WSPR"
     val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes

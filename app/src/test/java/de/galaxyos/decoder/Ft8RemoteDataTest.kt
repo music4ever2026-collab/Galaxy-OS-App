@@ -87,6 +87,13 @@ class Ft8RemoteDataTest{
         assertEquals(listOf(spot),mergeWsprSpots(listOf(spot),listOf(spot)))
         assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14095600,"fft","WSPR")}
     }
+    @Test fun cwRttyHaveRealMetricsAndNoInventedGapCount(){
+        val cw=Ft8RemoteStatus.queued(7030000,"original","CW").copy(state="active",stream=DecoderTextStream("CQ CQ",null,21,true,null,wpm=18),gapsAvailable=false)
+        assertTrue(cw.legacyText&&cw.streamMode);assertEquals("—",cw.gapLabel);assertEquals(18,cw.stream?.wpm)
+        val rtty=Ft8RemoteStatus.queued(4583000,"original","RTTY").copy(state="active",stream=DecoderTextStream("A".repeat(512),null,18,true,null,baud=50.0,markHz=2125.0,spaceHz=2295.0,polarity=0),gapsAvailable=false)
+        assertEquals(512,rtty.stream?.text?.length);assertEquals("—",rtty.gapLabel)
+        assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(7030000,"fft","CW")}
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)
