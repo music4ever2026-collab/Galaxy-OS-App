@@ -20,6 +20,27 @@ class Ft8RemoteDataTest{
         assertArrayEquals(bytes,Ft8Waterfall.decode(7074000,96,160,b64).data)
         assertThrows(IllegalArgumentException::class.java){Ft8Waterfall.decode(7074000,97,160,b64)}
         assertEquals(0xffffffff.toInt(),ft8Color(255))
-        assertEquals(0xff000000.toInt(),ft8Color(0))
+        assertEquals(waterfallColor(0),ft8Color(0))
+        assertEquals(waterfallColor(0),ft8Color(80,83))
+        assertEquals(0xffffffff.toInt(),ft8Color(150,83))
+        assertEquals(83,ft8NoiseFloor(ByteArray(160){80.toByte()}))
+    }
+    @Test fun trueFt8HistoryAndSlotRestart(){
+        fun snap(vararg values:Int)=Ft8Waterfall(7074000,values.size,160,ByteArray(values.size*160){values[it/160].toByte()})
+        val a=Ft8DisplayHistory.from(snap(1,2))
+        val b=a.append(snap(1,2,3))
+        assertEquals(listOf(1,2,3),b.rows.map{it?.first()?.toInt()})
+        assertSame(b,b.append(snap(1,2,3)))
+        val c=b.append(snap(2,3,4))
+        assertEquals(listOf(1,2,3,4),c.rows.map{it?.first()?.toInt()})
+        val d=c.append(snap(8,9))
+        assertEquals(listOf(1,2,3,4,null,8,9),d.rows.map{it?.first()?.toInt()})
+        assertEquals(7L,d.sequence)
+    }
+    @Test fun classicSevenSegments(){
+        assertEquals(0x7f,sevenSegments('8'))
+        assertEquals(0x06,sevenSegments('1'))
+        assertEquals(0x40,sevenSegments('-'))
+        assertEquals(0,sevenSegments('.'))
     }
 }

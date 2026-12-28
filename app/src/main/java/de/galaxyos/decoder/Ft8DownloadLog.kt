@@ -1,0 +1,87 @@
+package de.galaxyos.decoder
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+internal data class Ft8LogInfo(val active:Boolean=false,val message:String="")
+
+/** Explicitly enabled local text log. No file permissions or network access.
+ * All storage operations are called on the client's IO dispatcher. */
+internal class Ft8DownloadLog(context:Context){
+    private val app=context.applicationContext
+    @Volatile var info=Ft8LogInfo()
+        private set
+    private var uri:Uri?=null
+    private var name=""
+    private val seen=LinkedHashSet<String>()
+
+    @Synchronized fun start(state:Ft8RemoteStatus){
+        if(info.active||!state.running)return
+        if(Build.VERSION.SDK_INT<29){info=Ft8LogInfo(false,"Downloads-Log benötigt Android 10 oder neuer.");return}
+        name="Galaxy-OS-FT8-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.now())+"-"+UUID.randomUUID().toString().take(6)+".txt"
+        val resolver=app.contentResolver
+        var created:Uri?=null
+        try{
+            val values=ContentValues().apply{
+                put(MediaStore.MediaColumns.DISPLAY_NAME,name)
+                put(MediaStore.MediaColumns.MIME_TYPE,"text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/")
+                put(MediaStore.MediaColumns.IS_PENDING,1)
+            }
+            val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
+            created=file
+            val header="Galaxy OS · FT8 Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Rufzeichen im Telegramm | Land (Prefix) | Meldung\n"
+            resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
+                ?:error("Datei nicht geöffnet")
+            check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
+            uri=file;seen.clear()
+            info=Ft8LogInfo(true,"Downloads/$name")
+            append(state,state.messages)
+        }catch(_:Exception){
+            created?.let{runCatching{resolver.delete(it,null,null)}}
+            uri=null;seen.clear();info=Ft8LogInfo(false,"FT8-Log konnte nicht erstellt werden.")
+        }
+    }
+
+    @Synchronized fun append(state:Ft8RemoteStatus,lines:List<Ft8Line>){
+        val target=uri?:return
+        if(!info.active)return
+        val fresh=lines.filter{it.key !in seen}.distinctBy{it.key}
+        if(fresh.isEmpty())return
+        try{
+            val received=Instant.now().toString()
+            val block=buildString{
+                for(m in fresh){
+                    val utc=if(m.utcValid)runCatching{Instant.ofEpochSecond(m.utc).toString()}.getOrDefault("unbestätigt") else "unbestätigt"
+                    append(received).append(" | ").append(utc).append(" | ").append(state.hz).append(" | ").append(state.engine)
+                    append(" | ").append(String.format(Locale.US,"%.1f",m.snr))
+                    append(" | ").append(String.format(Locale.US,"%.1f",m.audioHz))
+                    append(" | ").append(m.score).append(" | ").append(m.ldpc).append(" | ").append(m.call)
+                    append(" | ").append(m.country).append(" | ").append(m.text).append('\n')
+                }
+            }
+            app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(block)}
+                ?:error("Datei nicht geöffnet")
+            fresh.forEach{seen.add(it.key)}
+            // ATS returns only 8 recent rows. Keep a generous bounded dedup window.
+            while(seen.size>256)seen.remove(seen.first())
+        }catch(_:Exception){
+            uri=null;seen.clear();info=Ft8LogInfo(false,"FT8-Log Schreibfehler · Downloads/$name")
+        }
+    }
+
+    @Synchronized fun stop(){
+        if(info.active)info=Ft8LogInfo(false,"Gespeichert: Downloads/$name")
+        uri=null;seen.clear()
+    }
+}

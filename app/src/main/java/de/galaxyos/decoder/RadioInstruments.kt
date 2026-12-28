@@ -89,42 +89,66 @@ internal fun AnalogSignalMeter(rssi: Float?, modifier: Modifier = Modifier, conn
     Text(valid?.let { "$it dBµV" } ?: if(connected)"LIVE · Kein gültiger Pegel" else "OFFLINE · Zeiger in Ruheposition",color=Muted,style=MaterialTheme.typography.labelMedium)
 }
 
-private val digitRows = mapOf(
-    '0' to listOf("01110","10001","10011","10101","11001","10001","01110"),
-    '1' to listOf("00100","01100","00100","00100","00100","00100","01110"),
-    '2' to listOf("01110","10001","00001","00010","00100","01000","11111"),
-    '3' to listOf("11110","00001","00001","01110","00001","00001","11110"),
-    '4' to listOf("00010","00110","01010","10010","11111","00010","00010"),
-    '5' to listOf("11111","10000","10000","11110","00001","00001","11110"),
-    '6' to listOf("01110","10000","10000","11110","10001","10001","01110"),
-    '7' to listOf("11111","00001","00010","00100","01000","01000","01000"),
-    '8' to listOf("01110","10001","10001","01110","10001","10001","01110"),
-    '9' to listOf("01110","10001","10001","01111","00001","00001","01110"),
-    '.' to listOf("00000","00000","00000","00000","00000","00000","00100"),
-    '-' to listOf("00000","00000","00000","11111","00000","00000","00000")
-)
+// Classic seven-segment LCD: a,b,c,d,e,f,g.
+internal fun sevenSegments(ch:Char):Int=when(ch){
+    '0'->0x3f;'1'->0x06;'2'->0x5b;'3'->0x4f;'4'->0x66
+    '5'->0x6d;'6'->0x7d;'7'->0x07;'8'->0x7f;'9'->0x6f
+    '-'->0x40;else->0
+}
 @Composable
-internal fun LcdFrequency(value: String?, unit: String?, modifier: Modifier = Modifier) {
-    val digits = value?.takeIf { it.length in 1..10 && it.all(digitRows::containsKey) } ?: "---.---"
-    Box(modifier.fillMaxWidth().background(Deep).border(1.dp,ScreenBlue).padding(12.dp)) {
-        Column {
-            Canvas(Modifier.fillMaxWidth().height(80.dp).semantics {
-                contentDescription = if (value == null) "Frequenz unbekannt" else "$digits ${unit.orEmpty()}"
-            }) {
-                val pitch = min(size.width/(digits.length*6f+1),size.height/8f)
-                val width=digits.length*6*pitch-pitch
-                val left=(size.width-width)/2;val top=(size.height-7*pitch)/2
-                digits.forEachIndexed { i,ch ->
-                    digitRows.getValue(ch).forEachIndexed { y,row ->
-                        row.forEachIndexed { x,bit ->
-                            val point=Offset(left+(i*6+x+.5f)*pitch,top+(y+.5f)*pitch)
-                            if(bit=='1') drawCircle(Color(0xFF197CFF).copy(alpha=.31f),pitch*.50f,point)
-                            drawCircle(if(bit=='1') Color(0xFF48BDFF) else Color(0xFF0B2547),pitch*.34f,point)
-                        }
+internal fun LcdFrequency(value:String?,unit:String?,modifier:Modifier=Modifier){
+    val digits=value?.takeIf{it.length in 1..10&&it.all{c->c in '0'..'9'||c=='.'||c=='-'}}?:"---.---"
+    Box(modifier.fillMaxWidth().background(Deep).border(1.dp,ScreenBlue).padding(12.dp)){
+        Column{
+            Canvas(Modifier.fillMaxWidth().height(80.dp).semantics{
+                contentDescription=if(value==null)"Frequenz unbekannt" else "$digits ${unit.orEmpty()}"
+            }){
+                val units=digits.sumOf{if(it=='.')0.24 else 0.67}.toFloat()
+                val h=min(size.height*.85f,size.width/(units+.08f))
+                val w=h*.57f
+                val top=(size.height-h)/2
+                var left=(size.width-units*h)/2
+                val thickness=h*.095f
+                val lit=Color(0xFF2688FF)
+                val unlit=Color(0xFF0A203E)
+                fun segment(x1:Float,y1:Float,x2:Float,y2:Float,on:Boolean){
+                    val a=Offset(x1,y1);val b=Offset(x2,y2)
+                    val d=b-a;val len=d.getDistance()
+                    if(len<=thickness)return
+                    val u=d/len;val n=Offset(-u.y,u.x)*(thickness/2)
+                    val bevel=u*(thickness*.57f)
+                    val path=Path().apply{
+                        moveTo(a.x,a.y)
+                        lineTo((a+bevel+n).x,(a+bevel+n).y)
+                        lineTo((b-bevel+n).x,(b-bevel+n).y)
+                        lineTo(b.x,b.y)
+                        lineTo((b-bevel-n).x,(b-bevel-n).y)
+                        lineTo((a+bevel-n).x,(a+bevel-n).y)
+                        close()
+                    }
+                    drawPath(path,if(on)lit else unlit)
+                }
+                digits.forEach{ch->
+                    if(ch=='.'){
+                        drawCircle(lit,h*.055f,Offset(left+h*.09f,top+h*.94f))
+                        left+=h*.24f
+                    }else{
+                        val bits=sevenSegments(ch)
+                        val x=left;val right=x+w;val mid=top+h/2;val bottom=top+h
+                        val inset=thickness*.65f
+                        fun on(i:Int)=(bits and (1 shl i))!=0
+                        segment(x+inset,top,right-inset,top,on(0))
+                        segment(right,top+inset,right,mid-inset,on(1))
+                        segment(right,mid+inset,right,bottom-inset,on(2))
+                        segment(x+inset,bottom,right-inset,bottom,on(3))
+                        segment(x,mid+inset,x,bottom-inset,on(4))
+                        segment(x,top+inset,x,mid-inset,on(5))
+                        segment(x+inset,mid,right-inset,mid,on(6))
+                        left+=h*.67f
                     }
                 }
             }
-            Text(unit ?: "kHz / MHz",color=ScreenBlue,modifier=Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally))
+            Text(unit?:"kHz / MHz",color=ScreenBlue,modifier=Modifier.align(androidx.compose.ui.Alignment.CenterHorizontally))
         }
     }
 }

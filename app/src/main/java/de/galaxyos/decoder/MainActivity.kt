@@ -109,6 +109,17 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var ft8State by remember{mutableStateOf<Ft8RemoteStatus?>(adopted?.client?.ft8Status)}
     var ft8Waterfall by remember{mutableStateOf<Ft8Waterfall?>(adopted?.client?.ft8Waterfall)}
     var ft8Hint by remember{mutableStateOf("")}
+    var ft8LogInfo by remember{mutableStateOf(adopted?.client?.ft8LogInfo?:Ft8LogInfo())}
+    var ft8LogBusy by remember{mutableStateOf(false)}
+    fun toggleFt8Log(){
+        val current=client?:return
+        if(ft8LogBusy||!foreground||ft8State?.running!=true&& !ft8LogInfo.active)return
+        ft8LogBusy=true
+        scope.launch{
+            try{val info=current.toggleFt8Log();if(client===current)ft8LogInfo=info}
+            finally{ft8LogBusy=false}
+        }
+    }
 
     fun fresh():Boolean = SystemClock.elapsedRealtime()-receivedAt.get() in 0L..6_000L && receivedAt.get()!=0L
     fun disarm(){
@@ -129,13 +140,16 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     }
     fun sendCommand(command:GalaxyCommand,decoderAction:Boolean=false):Boolean{
         val current=client?:return false
-        if(busy||live==null||!fresh()||ft8State?.busy==true||current.ft8Status?.busy==true)return false
+        val decoderVolume=decoderAction&&command is GalaxyCommand.Volume
+        val remoteFt8=current.ft8Status?.busy==true||ft8State?.busy==true
+        val ft8Volume=decoderVolume&&current.ft8Status?.running==true&&current.ft8VolumeSupported
+        if(busy||live==null||!fresh()||(remoteFt8&&!ft8Volume))return false
         // Explicit decoder dropdown choice authorises exactly one receive-only
         // tune, not wider remote control or decoder start.
         if(decoderAction){
-            if(selectedTab!=1||command !is GalaxyCommand.Tune)return false
+            if(selectedTab!=1||(command !is GalaxyCommand.Tune&&command !is GalaxyCommand.Volume))return false
             controlEpoch.incrementAndGet();armed.set(true);remote=false
-            waterfall=null;waterfallStatus="Warte auf bestätigte Frequenz …"
+            if(command is GalaxyCommand.Tune){waterfall=null;waterfallStatus="Warte auf bestätigte Frequenz …"}
         }else if(!remote||!armed.get()||selectedTab!=0)return false
         val epoch=controlEpoch.get()
         fun permitted():Boolean=armed.get()&&controlEpoch.get()==epoch
@@ -143,7 +157,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         if(decoderAction)decoderTuneStatus=commandStatus
         operation=scope.launch{
             try{
-                val actual=current.control(command,{permitted()&&fresh()},{permitted()})
+                val actual=if(ft8Volume&&command is GalaxyCommand.Volume)current.controlFt8Volume(command.value){permitted()}
+                    else current.control(command,{permitted()&&fresh()},{permitted()})
                 ensureActive()
                 if(permitted()&&client===current){
                     live=actual;receivedAt.set(SystemClock.elapsedRealtime())
@@ -303,7 +318,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         ft8Fullscreen=false
         connectionEpoch.incrementAndGet()
         val prior=client
-        if(prior!=null)GalaxyBackgroundLink.detach(prior)
+        if(prior!=null){GalaxyBackgroundLink.detach(prior);prior.finishFt8Log();ft8LogInfo=prior.ft8LogInfo}
         keptLink=false;keepNotice=""
         prior?.setFftRequested(false)
         if(prior!=null)scope.launch{prior.stopAppView()}
@@ -364,7 +379,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     link.foreground=true
                     live=link.live;receivedAt.set(link.receivedAt)
                     appViewActive=link.client.appViewActive;appViewStatus=link.client.appViewStatus
-                    ft8Supported=link.client.ft8Supported;ft8State=link.client.ft8Status;ft8Waterfall=link.client.ft8Waterfall
+                    ft8Supported=link.client.ft8Supported;ft8State=link.client.ft8Status;ft8Waterfall=link.client.ft8Waterfall;ft8LogInfo=link.client.ft8LogInfo
                     waterfall=link.waterfall
                 }else if(keptLink&&client!=null)disconnect()
                 foreground=true
@@ -395,7 +410,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 }
                 if(appViewActive&&!current.appViewActive)disarm()
                 appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
-                ft8Supported=current.ft8Supported;ft8State=current.ft8Status
+                ft8Supported=current.ft8Supported;ft8State=current.ft8Status;ft8LogInfo=current.ft8LogInfo
                 if(ft8State?.running==true){ft8Waterfall=current.ft8Waterfall;ft8Hint=""}
                 else if(ft8State?.busy!=true){ft8Waterfall=null;if(ft8State?.state=="idle"||ft8State?.state=="failed")ft8Hint=""}
                 if(client===current&&!busy){
@@ -410,6 +425,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 if(client===current){
                     disarm();receivedAt.set(0L)
                     connectionEpoch.incrementAndGet();GalaxyBackgroundLink.detach(current);keptLink=false;keepNotice="";current.setFftRequested(false)
+                    current.finishFt8Log();ft8LogInfo=current.ft8LogInfo
                     scope.launch{current.stopAppView()}
                     appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
                     live=null;client=null
@@ -491,7 +507,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         }
     }
     if(ft8Fullscreen){
-        Ft8Fullscreen(ft8State,ft8Waterfall,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false})
+        Ft8Fullscreen(ft8State,ft8Waterfall,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
         return
     }
     Box(
@@ -557,7 +573,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,foreground=foreground,
-                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Waterfall=ft8Waterfall,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true})
+                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Waterfall=ft8Waterfall,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }

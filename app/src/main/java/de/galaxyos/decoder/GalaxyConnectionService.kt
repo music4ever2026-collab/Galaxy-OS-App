@@ -38,7 +38,7 @@ internal object GalaxyBackgroundLink{
     @Synchronized fun detach(client:GalaxyLocalClient?=null){
         val link=current?:return
         if(client!=null&&link.client!==client)return
-        link.fftWanted=false;link.client.setFftRequested(false)
+        link.fftWanted=false;link.client.setFftRequested(false);link.client.finishFt8Log()
         current=null
     }
 }

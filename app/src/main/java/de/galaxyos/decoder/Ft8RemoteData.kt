@@ -63,18 +63,41 @@ internal data class Ft8Waterfall(val hz:Long,val rows:Int,val bins:Int,val data:
         }
     }
 }
-/** Exact Amberwave ATS RGB565 contrast palette, converted for Android. */
-internal fun ft8Color(v:Int):Int{
-    val n=v.coerceIn(0,255)
-    val color=when{
-        n>=224->0xffff
-        n>=192->0xf800 or (0x07e0 and ((n-192) shl 3))
-        n<48->(n shr 2) and 0x1f
-        n<112->{val x=n-48;((x shr 1) shl 11) or ((x shr 1) shl 5) or 0x001f}
-        else->0xf800 or (((n-112) shr 1) shl 5)
+/** Contrast only for display. Underlying ATS magnitudes remain unchanged. */
+internal fun ft8Color(v:Int,floor:Int=0):Int{
+    val low=floor.coerceIn(0,240)
+    // The usual weak-noise floor stays dark. Signals 40+ magnitude
+    // levels above the floor progress to yellow/white.
+    return waterfallColor(((v-low)*255/48).coerceIn(0,255))
+}
+internal fun ft8NoiseFloor(data:ByteArray):Int{
+    val counts=IntArray(256)
+    data.forEach{counts[it.toInt() and 255]++}
+    val goal=(data.size*2/5).coerceAtLeast(1)
+    var count=0
+    for(i in counts.indices){count+=counts[i];if(count>=goal)return (i+3).coerceAtMost(240)}
+    return 0
+}
+/** Chronological snapshots from the ATS contain genuine rows only. Preserve
+ * the longest exact overlap. A slot restart has no shared prefix/suffix;
+ * append received new rows and mark the discontinuity, not a guessed loss. */
+internal data class Ft8DisplayHistory(val snapshot:Ft8Waterfall,val rows:List<ByteArray?>,val sequence:Long){
+    companion object{
+        const val capacity=96
+        fun from(wf:Ft8Waterfall):Ft8DisplayHistory = Ft8DisplayHistory(wf,List(wf.rows){i->wf.data.copyOfRange(i*wf.bins,(i+1)*wf.bins)},wf.rows.toLong())
     }
-    val red=((color shr 11) and 31)*255/31
-    val green=((color shr 5) and 63)*255/63
-    val blue=(color and 31)*255/31
-    return (0xff shl 24) or (red shl 16) or (green shl 8) or blue
+    fun append(next:Ft8Waterfall):Ft8DisplayHistory{
+        if(next.hz!=snapshot.hz||next.bins!=snapshot.bins)return from(next)
+        if(next.rows==snapshot.rows&&next.data.contentEquals(snapshot.data))return this
+        val before=snapshot.data
+        val after=next.data
+        val stride=next.bins
+        val overlap=(minOf(snapshot.rows,next.rows) downTo 1).firstOrNull{n->
+            val start=before.size-n*stride
+            (0 until n*stride).all{i->before[start+i]==after[i]}
+        }?:0
+        val newRows=(overlap until next.rows).map{i->after.copyOfRange(i*stride,(i+1)*stride)}
+        val added=if(overlap==0)listOf<ByteArray?>(null)+newRows else newRows
+        return Ft8DisplayHistory(next,(rows+added).takeLast(capacity),sequence+added.size)
+    }
 }

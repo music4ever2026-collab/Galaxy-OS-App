@@ -175,3 +175,14 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [ ] Automatischer CI-Build und Signatur/Prüfsumme bestätigen.
 - [ ] Am ATS: WLAN/Lease, Original und FFT, reale FT8-Signale/UTC/Flaggen, Stopp/Encoder/Trennen, Formatwechsel, Kamera/Hintergrund, tatsächliche UI-Fluidität und Lückenquote prüfen. Abstimm-Latenz danach weiter messen.
 - [ ] Weitere Decoder nacheinander; QTH/Map erst anhand bestätigter Standorte/Locator; FT8-Audioverarbeitung auf dem Handy ggf. separat planen. Main unverändert.
+
+
+## Preview #11 – FT8-Anzeige, Downloads-Log, Siebensegment und Lautstärke (28.12.2026)
+- [x] #10 / Firmware #233: tatsächlicher Nutzer-Gerätetest FT8 ORIGINAL, reale Telegramme und Flaggen, null gemeldete Audio-Lücken. Anzeige noch langsam/lila; UTC nicht bestätigt. CI #10 und #233 erfolgreich, Release-Prüfsummen geprüft.
+- [x] Relative FT8-Intensität auf Blau/Cyan/Gelb/Weiß umgestellt; aus echten aufeinanderfolgenden Snapshots werden identische Zeilen nur einmal übernommen, Slotwechsel als einzelne graue Trennzeile (kein geschätzter Paketverlust). Feste 96-Zeilen-Historie, keine Dehnung eines unvollständigen Slots, Nearest-Neighbor, GPU-Ausschnitt animiert über 850 ms. Kein DSP-/Capture-Eingriff, keine erfundenen Zeilen, ursprüngliche 1-s-Abfrage bleibt begrenzt. FT8 liefert wesentlich weniger Zeilen als Audio-FFT.
+- [x] Höchstens vier neueste Karten, auch Vollbild; vorhandene ATS-Präfix-Zuordnung bleibt und wird explizit als Rufzeichen im Telegramm statt sicherer Senderidentifikation bezeichnet. Korrekte Sender-/Locator-Auswertung vor Map-Automatik noch offen.
+- [x] Optionaler fortlaufender FT8-Textlog per MediaStore.Downloads ab Android 10 (kein Storage-Permission), im Hintergrund über selben Client, deduplizierte tatsächlich von Mini abgerufene Meldungen. Bei Logstart zusätzlich noch vorliegende Nachrichten; keine Garantie, dass alle über Funk dekodierten Meldungen übertragen wurden. Stopp/Disconnect/FT8-Ende schließen die Session; bereits geschriebene Datei bleibt in Downloads. Empfangszeit Handy UTC separat von bestätigter ATS UTC. Fehler kein Decoderstopp.
+- [x] Beide Frequenzanzeigen auf echte geometrische Siebensegment-Ziffern mit Punkt, Blau und dunklen inaktiven Segmenten gestellt. Keine Änderungen am analogen Nadelinstrument.
+- [x] Decoder-Lautstärke 0–63 auch ohne FT8, laufendes FT8 mit FW #234+ eigener Session-gesteuerter Einzelbefehl und bestätigter Pegel, Vollbild ebenfalls. Bestehende Gerätebestätigung, ein Request beim Loslassen, kein Tune, keine automatische Wiederholung. FW #233 kann weiter FT8 ohne laufenden Lautstärkebefehl.
+- [x] Host-Modelltests für Farbskala, echte Snapshot-Zeilen, Slotwechsel, Siebensegment ergänzt. CI und Geräteprüfung noch offen.
+- [ ] #11/#234 automatische Builds prüfen und Download bereitstellen; tatsächliche Fluidität/Palette, Einträge/Log-Download, Kamera, Vollbild und Volumenregelung mit laufendem FT8 testen.

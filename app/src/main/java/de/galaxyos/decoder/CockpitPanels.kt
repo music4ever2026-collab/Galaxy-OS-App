@@ -124,6 +124,8 @@ internal fun RadioPanel(live:GalaxyRadioState?, ip:String?, remote:Boolean, read
                         volumeDraft=null
                         if(requested!=null&&requested!=live?.volume)onCommand(GalaxyCommand.Volume(requested))
                     },enabled=ready,valueRange=0f..63f)
+                DecoderVolumeControl(live?.volume,volumeReady,onVolume)
+                if(ft8State?.running==true&&!volumeReady&&!busy)Text("Lautstärke bei aktivem FT8 benötigt eine bestätigte kompatible Firmware-Verbindung.",color=Muted,style=MaterialTheme.typography.labelSmall)
                 if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                 if(commandStatus.isNotBlank())Text(commandStatus,color=Cyan,style=MaterialTheme.typography.bodySmall)
             }
@@ -205,7 +207,8 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
     waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false,
     tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",foreground:Boolean=true,
     ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,ft8Waterfall:Ft8Waterfall?=null,
-    ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={}) {
+    ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
+    ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
     var engine by rememberSaveable{mutableStateOf("original")}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -252,6 +255,7 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
         item {
             CockpitCard("Dekodierte Daten") {
                 if(ft8State!=null&&(ft8State.busy||ft8State.messages.isNotEmpty())){
+                    Ft8LogControls(ft8State,ft8LogInfo,ft8LogBusy,onFt8Log)
                     Ft8DecodedMessages(ft8State)
                     OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("FT8 stoppen")}
                 }else{
