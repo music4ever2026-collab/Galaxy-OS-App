@@ -73,7 +73,7 @@ private data class Viewport(val west:Double,val east:Double,val south:Double,val
 }
 
 @Composable
-internal fun MapPanel(europe:Boolean,onEurope:(Boolean)->Unit,own:GeoPoint?=null,stations:List<HeardStation> = emptyList()){
+internal fun MapPanel(europe:Boolean,onEurope:(Boolean)->Unit,own:GeoPoint?=null,stations:List<HeardStation> = emptyList(),qth:String="",onQth:()->Unit={}){
     val context=LocalContext.current
     var land by remember{mutableStateOf<List<List<GeoPoint>>>(emptyList())}
     var mapError by remember{mutableStateOf(false)}
@@ -101,6 +101,7 @@ internal fun MapPanel(europe:Boolean,onEurope:(Boolean)->Unit,own:GeoPoint?=null
                     FilterChip(selected=!europe,onClick={onEurope(false)},label={Text("Welt")})
                     FilterChip(selected=europe,onClick={onEurope(true)},label={Text("Europa")})
                 }
+                OutlinedButton(onClick=onQth,modifier=Modifier.fillMaxWidth()){Text("QTH "+qth.ifBlank{"setzen"})}
                 Canvas(Modifier.fillMaxWidth().aspectRatio(1.7f).border(1.dp,ScreenBlue)){
                     drawRect(Deep)
                     fun point(p:GeoPoint):Offset{val(x,y)=viewport.project(p);return Offset(x*size.width,y*size.height)}

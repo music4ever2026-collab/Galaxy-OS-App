@@ -40,7 +40,7 @@ internal class Ft8DownloadLog(context:Context){
             }
             val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
             created=file
-            val header="Galaxy OS · FT8 Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Rufzeichen im Telegramm | Land (Prefix) | Meldung\n"
+            val header="Galaxy OS · FT8 Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
             resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
                 ?:error("Datei nicht geöffnet")
             check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
@@ -66,8 +66,9 @@ internal class Ft8DownloadLog(context:Context){
                     append(received).append(" | ").append(utc).append(" | ").append(state.hz).append(" | ").append(state.engine)
                     append(" | ").append(String.format(Locale.US,"%.1f",m.snr))
                     append(" | ").append(String.format(Locale.US,"%.1f",m.audioHz))
-                    append(" | ").append(m.score).append(" | ").append(m.ldpc).append(" | ").append(m.call)
-                    append(" | ").append(m.country).append(" | ").append(m.text).append('\n')
+                    val station=decodeFt8Station(m.text)
+                    append(" | ").append(m.score).append(" | ").append(m.ldpc).append(" | ").append(station.sender.orEmpty())
+                    append(" | ").append(station.country).append(" | ").append(station.locator.orEmpty()).append(" | ").append(m.text).append('\n')
                 }
             }
             app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(block)}

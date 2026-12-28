@@ -3,10 +3,14 @@ package de.galaxyos.decoder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,23 +47,24 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
 }
 
 @Composable
-private fun Ft8MessageCard(m:Ft8Line,modifier:Modifier=Modifier){
+private fun Ft8MessageCard(m:Ft8Line,own:GeoPoint?,modifier:Modifier=Modifier){
+    val station=remember(m.text){decodeFt8Station(m.text)}
     Surface(color=Deep,shape=MaterialTheme.shapes.small,
         border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=modifier.fillMaxWidth()){
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                Text(m.flag.ifBlank{"🌐"},fontSize=34.sp)
+                Text(station.flag.ifBlank{"🌐"},fontSize=34.sp)
                 Column(Modifier.weight(1f)){
-                    Text(m.call.ifBlank{"—"},color=Cyan,fontWeight=FontWeight.Bold,fontSize=20.sp)
-                    Text(m.countryName,color=Muted,style=MaterialTheme.typography.bodySmall)
+                    Text(station.sender?:"—",color=Cyan,fontWeight=FontWeight.Bold,fontSize=20.sp)
+                    Text(station.countryName,color=Muted,style=MaterialTheme.typography.bodySmall)
                 }
                 Text(String.format(Locale.US,"%+.1f dB",m.snr),color=Color(0xFF63E88B),fontWeight=FontWeight.Bold)
             }
             Text(m.text,fontSize=19.sp,fontWeight=FontWeight.Medium,color=Color.White)
             val utc=if(m.utcValid)runCatching{DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC).format(Instant.ofEpochSecond(m.utc))+" UTC"}.getOrDefault("UTC —")
                     else "UTC nicht bestätigt"
-            val locator=m.text.split(' ').firstOrNull{it.matches(Regex("[A-R]{2}[0-9]{2}([A-X]{2})?"))}
-            if(locator!=null)Text("Locator im Telegramm: $locator",color=Cyan,style=MaterialTheme.typography.labelMedium)
+            val km=station.km(own)
+            if(station.locator!=null)Text("Locator: ${station.locator} · "+(km?.let{"≈ $it km"}?:"Entfernung —"),color=Cyan,style=MaterialTheme.typography.labelMedium)
             Text("$utc · "+String.format(Locale.US,"%.1f Hz",m.audioHz),color=Muted,style=MaterialTheme.typography.labelSmall)
             Text("Slot ${m.slotId} · Score ${m.score} · LDPC ${m.ldpc} · Δt "+String.format(Locale.US,"%+.2f s",m.offset),
                 color=Muted,style=MaterialTheme.typography.labelSmall)
@@ -68,16 +73,16 @@ private fun Ft8MessageCard(m:Ft8Line,modifier:Modifier=Modifier){
 }
 
 @Composable
-internal fun Ft8DecodedMessages(state:Ft8RemoteStatus){
+internal fun Ft8DecodedMessages(state:Ft8RemoteStatus,own:GeoPoint?){
     Text(state.label,color=if(state.running)Cyan else Muted,style=MaterialTheme.typography.titleMedium)
     Text("Dekodierte Slots ${state.decoded} · abgeschlossen ${state.completed} · Audio-Lücken ${state.dropped}",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(state.messages.isEmpty())Text("Warte auf tatsächlich dekodierte FT8-Nachrichten …",color=Muted)
-    else state.messages.takeLast(4).asReversed().forEach{Ft8MessageCard(it)}
-    Text("Land/Flagge: Rufzeichen im Telegramm (nicht zwingend die sendende Station).",color=Muted,style=MaterialTheme.typography.labelSmall)
+    else state.messages.takeLast(4).asReversed().forEach{Ft8MessageCard(it,own)}
+    Text("Land/Flagge nach Sende-Rufzeichen im erkannten Standardtelegramm; Entfernung aus Locator.",color=Muted,style=MaterialTheme.typography.labelSmall)
 }
 
 @Composable
-internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Boolean,onStop:()->Unit,onClose:()->Unit,log:Ft8LogInfo,logBusy:Boolean,onLog:()->Unit,volume:Int?,volumeReady:Boolean,onVolume:(Int)->Unit){
+internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Boolean,onStop:()->Unit,onClose:()->Unit,log:Ft8LogInfo,logBusy:Boolean,onLog:()->Unit,volume:Int?,volumeReady:Boolean,onVolume:(Int)->Unit,own:GeoPoint?,qth:String,onQth:()->Unit){
     Column(Modifier.fillMaxSize().background(Deep).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Column(Modifier.weight(1f)){
@@ -88,18 +93,15 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
             OutlinedButton(onClick=onLog,enabled=!logBusy&&(log.active||state?.running==true)){Text(if(log.active)"Log stoppen" else "Log starten")}
             OutlinedButton(onClick=onClose){Text("Zurück")}
         }
-        DecoderVolumeControl(volume,volumeReady,onVolume,compact=true)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Column(Modifier.weight(1f)){DecoderVolumeControl(volume,volumeReady,onVolume,compact=true)}
+            OutlinedButton(onClick=onQth){Text("QTH "+qth.ifBlank{"setzen"})}
+        }
         if(log.message.isNotBlank())Text(log.message,color=Muted,style=MaterialTheme.typography.labelSmall)
         DecoderReceptionInfo(live,state,compact=true)
-        LazyVerticalGrid(columns=GridCells.Adaptive(minSize=272.dp),
-            modifier=Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            if(state==null||state.messages.isEmpty())item(span={GridItemSpan(maxLineSpan)}){
-                Text("Noch keine dekodierten Nachrichten.",color=Muted)
-            }
-            else items(state.messages.takeLast(4).asReversed(),key={it.key}){Ft8MessageCard(it)}
-        }
-        Text("Echte ATS-Ergebnisse · Rufzeichen im Telegramm",color=Muted,style=MaterialTheme.typography.labelSmall)
+        Ft8MessageTable(state?.messages.orEmpty(),own,Modifier.weight(1f))
+        Text("Echte ATS-Ergebnisse · ≈ Locator-Feldmittelpunkt · Präfixland ist keine Positionsbestätigung",
+            color=Muted,style=MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -163,4 +165,79 @@ private fun DecoderMetric(label:String,value:String,modifier:Modifier=Modifier){
         Text(label,color=Muted,style=MaterialTheme.typography.labelSmall)
         Text(value,color=Cyan,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
     }
+}
+
+@Composable
+private fun Ft8MessageTable(messages:List<Ft8Line>,own:GeoPoint?,modifier:Modifier=Modifier){
+    val rows=messages.asReversed()
+    val scroll=rememberLazyListState()
+    Column(modifier.fillMaxWidth().border(1.dp,ScreenBlue).padding(5.dp)){
+        Row(Modifier.fillMaxWidth().background(Color(0xFF0B2547)).padding(horizontal=6.dp,vertical=5.dp),
+            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("LAND / CALL",Modifier.weight(1.55f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("TELEGRAMM · LOCATOR",Modifier.weight(2.7f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("SNR",Modifier.weight(.65f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("Hz",Modifier.weight(.65f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("KM",Modifier.weight(.72f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("UTC / Δt",Modifier.weight(.95f),color=Cyan,style=MaterialTheme.typography.labelMedium)
+        }
+        if(rows.isEmpty())Text("Warte auf tatsächlich dekodierte FT8-Nachrichten …",Modifier.padding(10.dp),color=Muted)
+        else Box(Modifier.fillMaxWidth().weight(1f)){
+            LazyColumn(state=scroll,modifier=Modifier.fillMaxSize().padding(end=7.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                items(rows,key={it.key}){m->
+                    val station=remember(m.text){decodeFt8Station(m.text)}
+                    val km=station.km(own)
+                    val utc=if(m.utcValid)runCatching{DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC).format(Instant.ofEpochSecond(m.utc))}.getOrDefault("—") else "—"
+                    Row(Modifier.fillMaxWidth().background(Color(0xFF071525)).padding(horizontal=6.dp,vertical=5.dp),
+                        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        Row(Modifier.weight(1.55f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                            Text(station.flag.ifBlank{"🌐"},fontSize=23.sp)
+                            Column(Modifier.weight(1f)){
+                                Text(station.sender?:"—",color=Cyan,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                                Text(station.countryName,color=Muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            }
+                        }
+                        Column(Modifier.weight(2.7f)){
+                            Text(m.text,color=Color.White,fontWeight=FontWeight.Medium,fontSize=16.sp)
+                            Text((station.locator?.let{"$it · "}?:"")+"Score ${m.score} · LDPC ${m.ldpc}",color=Muted,fontSize=11.sp)
+                        }
+                        Text(String.format(Locale.US,"%+.1f",m.snr),Modifier.weight(.65f),color=Color(0xFF63E88B),fontWeight=FontWeight.Bold,fontSize=14.sp)
+                        Text(String.format(Locale.US,"%.0f",m.audioHz),Modifier.weight(.65f),color=Muted,fontSize=13.sp)
+                        Text(km?.let{"≈$it"}?:"—",Modifier.weight(.72f),color=if(km!=null)Color(0xFFF9CF65)else Muted,fontWeight=FontWeight.Bold,fontSize=13.sp)
+                        Column(Modifier.weight(.95f)){
+                            Text(utc,color=Muted,fontSize=12.sp)
+                            Text(String.format(Locale.US,"%+.2f s",m.offset),color=Muted,fontSize=11.sp)
+                        }
+                    }
+                }
+            }
+            Canvas(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(4.dp)){
+                val layout=scroll.layoutInfo
+                val visible=layout.visibleItemsInfo.size
+                val total=layout.totalItemsCount
+                if(total>visible&&visible>0){
+                    val h=(size.height*visible.toFloat()/total).coerceIn(minOf(12.dp.toPx(),size.height),size.height)
+                    val top=(size.height-h)*scroll.firstVisibleItemIndex.toFloat()/(total-visible).coerceAtLeast(1)
+                    drawRoundRect(GridBlue,cornerRadius=CornerRadius(size.width/2))
+                    drawRoundRect(ScreenBlue,topLeft=Offset(0f,top.coerceIn(0f,size.height-h)),size=Size(size.width,h),cornerRadius=CornerRadius(size.width/2))
+                }
+            }
+        }
+        Text("${rows.size} empfangene Meldungen im aktuellen Verlauf",color=Muted,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(5.dp))
+    }
+}
+
+@Composable
+internal fun Ft8QthDialog(qth:String,onSave:(String)->Unit,onClose:()->Unit){
+    var draft by remember(qth){mutableStateOf(qth)}
+    val valid=normalizeLocator(draft)
+    AlertDialog(onDismissRequest=onClose,title={Text("Eigener QTH-Locator")},text={
+        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("Maidenhead mit 4 oder 6 Zeichen, z. B. JO31 oder JO31AA. Bleibt lokal auf diesem Gerät.",color=Muted)
+            OutlinedTextField(value=draft,onValueChange={draft=it.take(6).uppercase(Locale.ROOT)},singleLine=true,
+                label={Text("QTH")},isError=draft.isNotBlank()&&valid==null,modifier=Modifier.fillMaxWidth())
+            Text("Leer speichern entfernt den eigenen QTH. Ohne QTH keine Kilometerangabe.",color=Muted,style=MaterialTheme.typography.bodySmall)
+        }
+    },confirmButton={TextButton(onClick={onSave(valid.orEmpty())},enabled=draft.isBlank()||valid!=null){Text("Speichern")}},
+        dismissButton={TextButton(onClick=onClose){Text("Abbrechen")}})
 }

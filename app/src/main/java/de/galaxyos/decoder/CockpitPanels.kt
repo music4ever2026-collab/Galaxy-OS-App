@@ -206,7 +206,7 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
     tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",
     ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
     ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
-    ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={}) {
+    ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={},own:GeoPoint?=null,qth:String="",onQth:()->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
     var engine by rememberSaveable{mutableStateOf("original")}
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -247,7 +247,8 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
             CockpitCard("Dekodierte Daten") {
                 if(ft8State!=null&&(ft8State.busy||ft8State.messages.isNotEmpty())){
                     Ft8LogControls(ft8State,ft8LogInfo,ft8LogBusy,onFt8Log)
-                    Ft8DecodedMessages(ft8State)
+                    OutlinedButton(onClick=onQth,modifier=Modifier.fillMaxWidth()){Text("QTH "+qth.ifBlank{"setzen"})}
+                    Ft8DecodedMessages(ft8State,own)
                     OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth()){Text("FT8 stoppen")}
                 }else{
                     Text("Noch keine dekodierten Daten vorhanden.",color=Muted)

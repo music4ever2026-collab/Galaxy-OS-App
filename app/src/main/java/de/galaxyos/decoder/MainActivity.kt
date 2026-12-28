@@ -69,6 +69,10 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     var ft8Fullscreen by rememberSaveable{mutableStateOf(false)}
     val context=LocalContext.current.applicationContext
     val scope=rememberCoroutineScope()
+    val qthPrefs=remember{context.getSharedPreferences("decoder_qth",android.content.Context.MODE_PRIVATE)}
+    var qth by remember{mutableStateOf(normalizeLocator(qthPrefs.getString("locator","").orEmpty()).orEmpty())}
+    var qthDialog by rememberSaveable{mutableStateOf(false)}
+    val own=remember(qth){locatorCenter(qth)}
     val adopted=remember{GalaxyBackgroundLink.current}
     var foreground by remember{mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     var keptLink by remember{mutableStateOf(adopted!=null)}
@@ -445,8 +449,9 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 activity.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
+    if(qthDialog)Ft8QthDialog(qth,{v->qth=v;qthPrefs.edit().putString("locator",v).apply();qthDialog=false},{qthDialog=false})
     if(ft8Fullscreen){
-        Ft8Fullscreen(ft8State,live,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
+        Ft8Fullscreen(ft8State,live,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own,qth,{qthDialog=true})
         return
     }
     Box(
@@ -512,8 +517,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,
-                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
-                        2 -> MapPanel(europe, onEurope = { europe = it })
+                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
+                        2 -> MapPanel(europe, onEurope = { europe = it },own=own,stations=remember(ft8State?.messages){heardFromFt8(ft8State?.messages.orEmpty())},qth=qth,onQth={qthDialog=true})
                     }
                 }
             }
