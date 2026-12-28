@@ -422,7 +422,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     connectionEpoch.incrementAndGet();GalaxyBackgroundLink.detach(current);keptLink=false;keepNotice=""
                     current.finishFt8Log();ft8LogInfo=current.ft8LogInfo
                     scope.launch{current.stopAppView()}
-                    appViewActive=false;appViewStatus=""
+                    appViewActive=false;appViewStatus="";ft8Supported=false
+                    if(ft8State?.busy==true)ft8State=ft8State?.copy(state="failed",reason="connection_lost")
                     live=null;client=null
                     memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
                     askLogin=error is GalaxyLoginRequired

@@ -53,7 +53,7 @@ private fun Ft8MessageCard(m:Ft8Line,own:GeoPoint?,modifier:Modifier=Modifier){
         border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=modifier.fillMaxWidth()){
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                Text(station.flag.ifBlank{"🌐"},fontSize=34.sp)
+                Text(station.flag.ifBlank{"🏴‍☠️"},fontSize=34.sp)
                 Column(Modifier.weight(1f)){
                     Text(station.sender?:"—",color=Cyan,fontWeight=FontWeight.Bold,fontSize=20.sp)
                     Text(station.countryName,color=Muted,style=MaterialTheme.typography.bodySmall)
@@ -87,10 +87,10 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Column(Modifier.weight(1f)){
                 Text("GALAXY OS · FT8",color=Cyan,style=MaterialTheme.typography.titleLarge)
-                Text(state?.let{(if(it.hz>0)GalaxyControlMath.label(it.hz,GalaxyMode.USB)+" kHz · " else "")+it.label}?:"Warte auf echte FT8-Daten",color=Muted)
+                Text(state?.let{(if(it.hz>0)GalaxyControlMath.label(it.hz,GalaxyMode.USB)+" kHz · " else "")+it.label}?:"Warte auf echte FT8-Daten",color=if(state?.running==true&&live!=null)Cyan else Muted)
             }
-            OutlinedButton(onClick=onStop,enabled=state?.busy==true&&!busy&&state.state!="stopping"){Text("Stopp")}
-            OutlinedButton(onClick=onLog,enabled=!logBusy&&(log.active||state?.running==true)){Text(if(log.active)"Log stoppen" else "Log starten")}
+            OutlinedButton(onClick=onStop,enabled=live!=null&&state?.busy==true&&!busy&&state.state!="stopping"){Text("Stopp")}
+            OutlinedButton(onClick=onLog,enabled=!logBusy&&(log.active||(live!=null&&state?.running==true))){Text(if(log.active)"Log stoppen" else "Log starten")}
             OutlinedButton(onClick=onClose){Text("Zurück")}
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -99,8 +99,9 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
         }
         if(log.message.isNotBlank())Text(log.message,color=Muted,style=MaterialTheme.typography.labelSmall)
         DecoderReceptionInfo(live,state,compact=true)
+        if(live==null&&state?.messages?.isNotEmpty()==true)Text("Keine aktuelle Geräteverbindung · gespeicherter Empfangsverlauf",color=Muted,style=MaterialTheme.typography.labelSmall)
         Ft8MessageTable(state?.messages.orEmpty(),own,Modifier.weight(1f))
-        Text("Echte ATS-Ergebnisse · ≈ Locator-Feldmittelpunkt · Präfixland ist keine Positionsbestätigung",
+        Text("Echte ATS-Ergebnisse · ≈ Locator-Feldmittelpunkt · 🏴‍☠️ Land unbekannt",
             color=Muted,style=MaterialTheme.typography.labelSmall)
     }
 }
@@ -133,12 +134,15 @@ internal fun DecoderVolumeControl(confirmed:Int?,enabled:Boolean,onVolume:(Int)-
 @Composable
 internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,compact:Boolean=false){
     val signal=live?.rssi?.takeIf{it>=0}?.let{"$it dBµV"}?:"—"
-    val snr=live?.snr?.takeIf{it>=0}?.let{"$it dB"}?:"—"
+    val tunerSnr=live?.snr?.takeIf{it>=0}?.let{"$it dB"}?:"—"
+    val showFt8=state?.running==true||state?.messages?.isNotEmpty()==true
+    val snr=if(showFt8)state?.messages?.lastOrNull()?.let{String.format(Locale.US,"%+.1f dB",it.snr)}?:"—" else tunerSnr
+    val snrLabel=if(showFt8)"FT8 SNR zuletzt" else "Tuner-SNR"
     if(compact){
         Row(Modifier.fillMaxWidth().border(1.dp,GridBlue).padding(horizontal=8.dp,vertical=5.dp),
             horizontalArrangement=Arrangement.SpaceBetween){
             Text("${live?.band?:"—"} · ${live?.mode?.name?:"—"}",color=Cyan,style=MaterialTheme.typography.labelMedium)
-            Text("RSSI $signal · SNR $snr",color=Muted,style=MaterialTheme.typography.labelMedium)
+            Text("RSSI $signal · $snrLabel $snr",color=Muted,style=MaterialTheme.typography.labelMedium)
             Text("DEC ${state?.decoded?:"—"} · Audio-Lücken ${state?.dropped?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
         }
     }else{
@@ -147,7 +151,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
             DecoderMetric("RSSI",signal,Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            DecoderMetric("SNR",snr,Modifier.weight(1f))
+            DecoderMetric(snrLabel,snr,Modifier.weight(1f))
             DecoderMetric("AUDIO-LÜCKEN",state?.dropped?.toString()?:"—",Modifier.weight(1f))
         }
         if(state!=null){
@@ -191,7 +195,7 @@ private fun Ft8MessageTable(messages:List<Ft8Line>,own:GeoPoint?,modifier:Modifi
                     Row(Modifier.fillMaxWidth().background(Color(0xFF071525)).padding(horizontal=6.dp,vertical=5.dp),
                         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                         Row(Modifier.weight(1.55f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                            Text(station.flag.ifBlank{"🌐"},fontSize=23.sp)
+                            Text(station.flag.ifBlank{"🏴‍☠️"},fontSize=23.sp)
                             Column(Modifier.weight(1f)){
                                 Text(station.sender?:"—",color=Cyan,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
                                 Text(station.countryName,color=Muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)

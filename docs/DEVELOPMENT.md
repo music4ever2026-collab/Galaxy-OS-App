@@ -209,4 +209,10 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [ ] #14 Build, Prüfsumme, Signatur prüfen; QTH setzen, Distanz, Scrollbalken, Vollbild, Map mit realen FT8-Locators und Logger testen. Main unangetastet, Firmware #234 bleibt. Lokaler sporadischer AP + Audio-Capture-Watchdog separat offen; letzter Nutzerlog 02:01 MEZ: 240 MHz, >7 Minuten Uptime, ~4008 Samples/s, dropped=0, alle erfassten FT8-Allokationen nach Stopp freigegeben.
 
 - [x] #13 Vollbild am Handy bestätigt: tatsächliche FT8-Original-Dekodierung 5357 kHz, fünf dekodierte Slots, null Audio-Lücken, keine Waterfall-Anzeige. #14 CI grün (Unit-Tests, signierte Preview 0.1.10, Code 11, 9.077.118 Bytes, SHA256 df88a332827ffa81367f9ed6b89f4e7da349af0122a9c1953995c855e9525da0). #14-Praxistest offen.
-- [ ] Neuer Designwunsch 28.12.2026: Piratenflagge 🏴‍☠️ statt neutralem Globus bei nicht zuordenbarem Land/Sender in FT8, ausdrücklich als unbekannt kennzeichnen; keine tatsächliche Nationalität oder Aktivität unterstellen. Mit nächstem App-Paket umsetzen, kein separater Firmware-Build.
+- [x] Neuer Designwunsch 28.12.2026: Piratenflagge 🏴‍☠️ statt neutralem Globus bei nicht zuordenbarem Land/Sender in FT8, ausdrücklich als unbekannt kennzeichnen; keine tatsächliche Nationalität oder Aktivität unterstellen. Mit nächstem App-Paket umsetzen, kein separater Firmware-Build.
+
+
+## Preview #15 – SNR-Anzeige und Status (28.12.2026)
+- [x] #14 Gerätetest: Andre berichtet „Mega gut“, Screenshot zeigt korrekt F5RMK IN98 ≈722 km, IK4TVP JN64 ≈917 km und DK6DM RR73 ohne Locator. QTH gesetzt, echte FT8-SNR-Werte −5,3/−10,1 dB, null Audio-Lücken. Der Benutzer stoppte selbst den Empfang fürs Foto; kein neues Reset-Ereignis gemeldet. Oben war der Tuner-SNR zuvor 0, im Screenshot nach Stopp die Live-Telemetrie nicht mehr vorhanden.
+- [x] FT8-Kopf nutzt jetzt den zuletzt tatsächlich dekodierten SNR klar beschriftet statt RF-Tuner-SNR; Einzelmeldungswerte bleiben. Kein geschätzter Wert bei fehlenden Meldungen. Bei Verbindungsverlust keine veraltete LIVE-Kennzeichnung; historische Meldungen lesbar, Steuerelemente bei fehlender Verbindung gesperrt. Unbekannte Präfixländer mit gewünschter Piratenflagge als neutrales Symbol.
+- [ ] Automatischen CI-Build und neuen UI-/Gerätetest prüfen. Firmware #234, Main und geschützte Capture/DSP-Routinen unverändert.

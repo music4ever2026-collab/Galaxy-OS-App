@@ -43,6 +43,8 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
             "preset_not_confirmed"->"Gewählte FT8-Frequenz nicht bestätigt."
             "decoder_start_failed"->"ATS Mini meldet fehlgeschlagenen FT8-Start."
             "decoder_ended"->"FT8 am ATS Mini beendet."
+            "connection_lost"->"Verbindung getrennt · letzte Empfangsdaten"
+            "session_lost"->"FT8-Sitzung nicht mehr bestätigt"
             else->"FT8-Sitzung nicht bestätigt."
         }
         else->"FT8 bereit"
