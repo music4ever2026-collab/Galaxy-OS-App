@@ -1,28 +1,17 @@
 package de.galaxyos.decoder
 
-import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,56 +43,9 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
 }
 
 @Composable
-internal fun Ft8DecoderWaterfall(wf:Ft8Waterfall?,height:Int=210){
-    if(wf==null){
-        EmptySignalPlot("Warte auf echten FT8-Waterfall",height)
-    }else{
-        val prior=remember{arrayOfNulls<Ft8DisplayHistory>(1)}
-        val history=remember(wf){prior[0]?.append(wf)?:Ft8DisplayHistory.from(wf)}
-        data class Frame(val image:ImageBitmap,val delta:Int)
-        val frame=remember(history){
-            val old=prior[0]
-            val cap=Ft8DisplayHistory.capacity
-            val change=if(old!=null&&old.snapshot.hz==history.snapshot.hz)history.sequence-old.sequence else 0L
-            val delta=if(change in 1L..16L)change.toInt() else 0
-            // Top is newest, with a fixed-width history, not a stretched active slot.
-            val rows=if(delta>0&&old!=null)history.rows.takeLast(delta).asReversed()+old.rows.asReversed()
-                else history.rows.asReversed()
-            val floor=ft8NoiseFloor(history.snapshot.data)
-            val palette=IntArray(256){ft8Color(it,floor)}
-            val pixels=IntArray(history.snapshot.bins*(cap+delta)){palette[0]}
-            rows.take(cap+delta).forEachIndexed{r,row->
-                for(b in 0 until history.snapshot.bins)pixels[r*history.snapshot.bins+b]=
-                    if(row==null)0xFF202C40.toInt() else palette[row[b].toInt() and 255]
-            }
-            Frame(Bitmap.createBitmap(pixels,history.snapshot.bins,cap+delta,Bitmap.Config.ARGB_8888).asImageBitmap(),delta)
-        }
-        SideEffect{prior[0]=history}
-        val scroll=remember{Animatable(0f)}
-        LaunchedEffect(frame){
-            scroll.snapTo(frame.delta.toFloat())
-            if(frame.delta>0)scroll.animateTo(0f,tween(durationMillis=850,easing=LinearEasing))
-        }
-        Canvas(Modifier.fillMaxWidth().height(height.dp).border(1.dp,ScreenBlue).semantics{
-            contentDescription="FT8-Messzeilen vom ATS Mini, relative Farbskala"
-        }){
-            if(size.width>0f&&size.height>0f)drawImage(frame.image,
-                srcOffset=IntOffset(0,scroll.value.toInt().coerceIn(0,frame.delta)),
-                srcSize=IntSize(history.snapshot.bins,Ft8DisplayHistory.capacity),
-                dstSize=IntSize(size.width.toInt().coerceAtLeast(1),size.height.toInt().coerceAtLeast(1)),
-                filterQuality=FilterQuality.None)
-        }
-    }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-        listOf("250","500","1000","1500","1750 Hz").forEach{Text(it,color=Muted,style=MaterialTheme.typography.labelSmall)}
-    }
-    Text("FT8 Decoder-Spektrum · relative Intensität · Slotwechsel grau",color=Muted,style=MaterialTheme.typography.labelSmall)
-}
-
-@Composable
-private fun Ft8MessageCard(m:Ft8Line){
+private fun Ft8MessageCard(m:Ft8Line,modifier:Modifier=Modifier){
     Surface(color=Deep,shape=MaterialTheme.shapes.small,
-        border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=Modifier.fillMaxWidth()){
+        border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=modifier.fillMaxWidth()){
         Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                 Text(m.flag.ifBlank{"🌐"},fontSize=34.sp)
@@ -116,7 +58,11 @@ private fun Ft8MessageCard(m:Ft8Line){
             Text(m.text,fontSize=19.sp,fontWeight=FontWeight.Medium,color=Color.White)
             val utc=if(m.utcValid)runCatching{DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneOffset.UTC).format(Instant.ofEpochSecond(m.utc))+" UTC"}.getOrDefault("UTC —")
                     else "UTC nicht bestätigt"
-            Text("$utc · "+String.format(Locale.US,"%.1f Hz",m.audioHz)+" · Score ${m.score} · LDPC ${m.ldpc}",color=Muted,style=MaterialTheme.typography.labelSmall)
+            val locator=m.text.split(' ').firstOrNull{it.matches(Regex("[A-R]{2}[0-9]{2}([A-X]{2})?"))}
+            if(locator!=null)Text("Locator im Telegramm: $locator",color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("$utc · "+String.format(Locale.US,"%.1f Hz",m.audioHz),color=Muted,style=MaterialTheme.typography.labelSmall)
+            Text("Slot ${m.slotId} · Score ${m.score} · LDPC ${m.ldpc} · Δt "+String.format(Locale.US,"%+.2f s",m.offset),
+                color=Muted,style=MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -131,8 +77,7 @@ internal fun Ft8DecodedMessages(state:Ft8RemoteStatus){
 }
 
 @Composable
-internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,wf:Ft8Waterfall?,busy:Boolean,onStop:()->Unit,onClose:()->Unit,log:Ft8LogInfo,logBusy:Boolean,onLog:()->Unit,volume:Int?,volumeReady:Boolean,onVolume:(Int)->Unit){
-    val h=(LocalConfiguration.current.screenHeightDp*.33f).toInt().coerceIn(90,240)
+internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Boolean,onStop:()->Unit,onClose:()->Unit,log:Ft8LogInfo,logBusy:Boolean,onLog:()->Unit,volume:Int?,volumeReady:Boolean,onVolume:(Int)->Unit){
     Column(Modifier.fillMaxSize().background(Deep).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Column(Modifier.weight(1f)){
@@ -145,9 +90,13 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,wf:Ft8Waterfall?,busy:Boolean,
         }
         DecoderVolumeControl(volume,volumeReady,onVolume,compact=true)
         if(log.message.isNotBlank())Text(log.message,color=Muted,style=MaterialTheme.typography.labelSmall)
-        Ft8DecoderWaterfall(wf,h)
-        LazyColumn(Modifier.fillMaxWidth().weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            if(state==null||state.messages.isEmpty())item{Text("Noch keine dekodierten Nachrichten.",color=Muted)}
+        DecoderReceptionInfo(live,state,compact=true)
+        LazyVerticalGrid(columns=GridCells.Adaptive(minSize=272.dp),
+            modifier=Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement=Arrangement.spacedBy(8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            if(state==null||state.messages.isEmpty())item(span={GridItemSpan(maxLineSpan)}){
+                Text("Noch keine dekodierten Nachrichten.",color=Muted)
+            }
             else items(state.messages.takeLast(4).asReversed(),key={it.key}){Ft8MessageCard(it)}
         }
         Text("Echte ATS-Ergebnisse · Rufzeichen im Telegramm",color=Muted,style=MaterialTheme.typography.labelSmall)
@@ -176,5 +125,42 @@ internal fun DecoderVolumeControl(confirmed:Int?,enabled:Boolean,onVolume:(Int)-
         Text("Lautstärke ${confirmed?.toString()?:"—"} / 63",color=Muted)
         Slider(value=level,onValueChange={level=it},modifier=Modifier.fillMaxWidth(),valueRange=0f..63f,steps=62,enabled=enabled,
             onValueChangeFinished={if(enabled)onVolume(level.toInt().coerceIn(0,63))})
+    }
+}
+
+@Composable
+internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,compact:Boolean=false){
+    val signal=live?.rssi?.takeIf{it>=0}?.let{"$it dBµV"}?:"—"
+    val snr=live?.snr?.takeIf{it>=0}?.let{"$it dB"}?:"—"
+    if(compact){
+        Row(Modifier.fillMaxWidth().border(1.dp,GridBlue).padding(horizontal=8.dp,vertical=5.dp),
+            horizontalArrangement=Arrangement.SpaceBetween){
+            Text("${live?.band?:"—"} · ${live?.mode?.name?:"—"}",color=Cyan,style=MaterialTheme.typography.labelMedium)
+            Text("RSSI $signal · SNR $snr",color=Muted,style=MaterialTheme.typography.labelMedium)
+            Text("DEC ${state?.decoded?:"—"} · Audio-Lücken ${state?.dropped?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
+        }
+    }else{
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            DecoderMetric("BAND / MODUS","${live?.band?:"—"} · ${live?.mode?.name?:"—"}",Modifier.weight(1f))
+            DecoderMetric("RSSI",signal,Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            DecoderMetric("SNR",snr,Modifier.weight(1f))
+            DecoderMetric("AUDIO-LÜCKEN",state?.dropped?.toString()?:"—",Modifier.weight(1f))
+        }
+        if(state!=null){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                DecoderMetric("DEKODIERTE SLOTS",state.decoded.toString(),Modifier.weight(1f))
+                DecoderMetric("ABGESCHLOSSEN",state.completed.toString(),Modifier.weight(1f))
+            }
+            Text(if(state.offline)"FT8 Offline-Synchronisation" else "FT8 UTC-Synchronisation",color=Muted,style=MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+@Composable
+private fun DecoderMetric(label:String,value:String,modifier:Modifier=Modifier){
+    Column(modifier.border(1.dp,GridBlue).padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+        Text(label,color=Muted,style=MaterialTheme.typography.labelSmall)
+        Text(value,color=Cyan,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
     }
 }

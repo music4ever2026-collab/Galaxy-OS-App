@@ -202,9 +202,9 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 
 @Composable
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
-    waterfall:LiveWaterfallHistory?=null,waterfallStatus:String="",appViewActive:Boolean=false,
-    tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",foreground:Boolean=true,
-    ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,ft8Waterfall:Ft8Waterfall?=null,
+    appViewActive:Boolean=false,
+    tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",
+    ft8Supported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
     ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
     ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
@@ -238,18 +238,9 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
             }
         }
         item {
-            CockpitCard(selected?.mode ?: "LIVE-WATERFALL") {
-                Text("Tatsächlicher Empfang",color=Muted,style=MaterialTheme.typography.labelSmall)
-                LcdFrequency(waterfall?.let{GalaxyControlMath.label(it.hz,it.mode)}?:live?.let{GalaxyControlMath.label(it.hz,it.mode)},waterfall?.mode?.unit?:live?.mode?.unit)
-                if(ft8State?.running==true){
-                    Ft8DecoderWaterfall(ft8Waterfall)
-                }else {
-                    LiveAudioWaterfall(waterfall,waterfallStatus.ifBlank{
-                    if(appViewActive)"Warte auf echte FFT-Daten" else if(live!=null)"Neue Firmware / App-Ansicht erforderlich" else "Nicht verbunden"
-                },foreground=foreground)
-                Text("Audio-FFT · 0–2 kHz · relative Intensität",color=Muted,style=MaterialTheme.typography.bodySmall)
-                }
-                Text("Der ATS Mini liefert echte Messzeilen.",color=Muted,style=MaterialTheme.typography.bodySmall)
+            CockpitCard("Empfang · ${selected?.mode ?: "Radio"}") {
+                LcdFrequency(live?.let{GalaxyControlMath.label(it.hz,it.mode)},live?.mode?.unit)
+                DecoderReceptionInfo(live,ft8State)
             }
         }
         item {

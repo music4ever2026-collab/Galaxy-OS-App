@@ -17,10 +17,8 @@ import kotlinx.coroutines.*
 internal class BackgroundLink(val client:GalaxyLocalClient,val ip:String,initial:GalaxyRadioState){
     val id=SystemClock.elapsedRealtimeNanos()
     @Volatile var foreground=true
-    @Volatile var fftWanted=false
     @Volatile var live=initial
     @Volatile var receivedAt=SystemClock.elapsedRealtime()
-    @Volatile var waterfall:LiveWaterfallHistory?=null
 }
 internal object GalaxyBackgroundLink{
     @Volatile var current:BackgroundLink?=null
@@ -38,7 +36,7 @@ internal object GalaxyBackgroundLink{
     @Synchronized fun detach(client:GalaxyLocalClient?=null){
         val link=current?:return
         if(client!=null&&link.client!==client)return
-        link.fftWanted=false;link.client.setFftRequested(false);link.client.finishFt8Log()
+        link.client.finishFt8Log()
         current=null
     }
 }
@@ -79,7 +77,6 @@ class GalaxyConnectionService:Service(){
         worker=scope.launch{
             try{
                 var lastPoll=0L
-                var lastFft=0L
                 while(isActive&&GalaxyBackgroundLink.current===link){
                     if(link.foreground){lastPoll=0L;delay(300);continue}
                     val now=SystemClock.elapsedRealtime()
@@ -88,22 +85,8 @@ class GalaxyConnectionService:Service(){
                         ensureActive()
                         if(GalaxyBackgroundLink.current!==link||link.foreground)continue
                         link.live=state;link.receivedAt=SystemClock.elapsedRealtime();lastPoll=link.receivedAt
-                        if(!link.client.appViewActive)link.waterfall=null
                     }
-                    val fft=link.fftWanted&&link.client.appViewActive
-                    link.client.setFftRequested(fft)
-                    if(fft&&link.client.ft8Status?.running==true){
-                        link.waterfall=null;link.client.readFt8Waterfall();ensureActive()
-                    }else if(fft){
-                        val batch=link.client.readWaterfall();ensureActive()
-                        if(GalaxyBackgroundLink.current!==link||link.foreground)continue
-                        if(batch!=null&&batch.hz==link.live.hz&&batch.mode==link.live.mode){
-                            val updated=mergeWaterfall(link.waterfall,batch)
-                            if(updated!==link.waterfall){link.waterfall=updated;lastFft=SystemClock.elapsedRealtime()}
-                        }
-                        if(lastFft!=0L&&SystemClock.elapsedRealtime()-lastFft>1800L){link.waterfall=null;lastFft=0L}
-                    }else{link.waterfall=null;lastFft=0L}
-                    delay(if(fft&&link.client.ft8Status?.running!=true)400L else 1000L)
+                    delay(1000L)
                 }
             }catch(cancelled:CancellationException){throw cancelled}
             catch(_:Exception){GalaxyBackgroundLink.detach(link.client)}

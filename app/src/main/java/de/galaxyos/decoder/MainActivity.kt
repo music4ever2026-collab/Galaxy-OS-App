@@ -103,11 +103,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     val connectionEpoch=remember{AtomicLong(0L)}
     var appViewActive by remember{mutableStateOf(adopted?.client?.appViewActive==true)}
     var appViewStatus by remember{mutableStateOf(adopted?.client?.appViewStatus.orEmpty())}
-    var waterfall by remember{mutableStateOf<LiveWaterfallHistory?>(adopted?.waterfall)}
-    var waterfallStatus by remember{mutableStateOf("")}
     var ft8Supported by remember{mutableStateOf(adopted?.client?.ft8Supported==true)}
     var ft8State by remember{mutableStateOf<Ft8RemoteStatus?>(adopted?.client?.ft8Status)}
-    var ft8Waterfall by remember{mutableStateOf<Ft8Waterfall?>(adopted?.client?.ft8Waterfall)}
     var ft8Hint by remember{mutableStateOf("")}
     var ft8LogInfo by remember{mutableStateOf(adopted?.client?.ft8LogInfo?:Ft8LogInfo())}
     var ft8LogBusy by remember{mutableStateOf(false)}
@@ -149,7 +146,6 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         if(decoderAction){
             if(selectedTab!=1||(command !is GalaxyCommand.Tune&&command !is GalaxyCommand.Volume))return false
             controlEpoch.incrementAndGet();armed.set(true);remote=false
-            if(command is GalaxyCommand.Tune){waterfall=null;waterfallStatus="Warte auf bestätigte Frequenz …"}
         }else if(!remote||!armed.get()||selectedTab!=0)return false
         val epoch=controlEpoch.get()
         fun permitted():Boolean=armed.get()&&controlEpoch.get()==epoch
@@ -216,7 +212,6 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         fun allowed()=armed.get()&&controlEpoch.get()==epoch
         busy=true
         ft8Hint=if(stop)"Sende FT8-Stopp …" else "Fordere vorhandenen ATS-FT8-Decoder an …"
-        waterfall=null;ft8Waterfall=null
         operation=scope.launch{
             try{
                 if(stop)current.stopFt8{allowed()}
@@ -320,9 +315,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         val prior=client
         if(prior!=null){GalaxyBackgroundLink.detach(prior);prior.finishFt8Log();ft8LogInfo=prior.ft8LogInfo}
         keptLink=false;keepNotice=""
-        prior?.setFftRequested(false)
         if(prior!=null)scope.launch{prior.stopAppView()}
-        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus="";decoderTuneStatus="";ft8Supported=false;ft8State=null;ft8Waterfall=null;ft8Hint=""
+        appViewActive=false;appViewStatus="";decoderTuneStatus="";ft8Supported=false;ft8State=null;ft8Hint=""
         disarm();receivedAt.set(0L)
         discovery?.cancel();discovery=null;discovering=false
         client=null;live=null;dialog=false;askLogin=false
@@ -337,7 +331,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         }
         connectionEpoch.incrementAndGet()
         disarm();receivedAt.set(0L)
-        appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
+        appViewActive=false;appViewStatus=""
         memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
         live=null;status="Verbinde …";dialog=false
         client=GalaxyLocalClient(context,ip,if(askLogin)user else "",if(askLogin)password else "")
@@ -367,8 +361,6 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     val link=GalaxyBackgroundLink.current
                     if(link!=null&&link.client===client){
                         live?.let{link.live=it};link.receivedAt=receivedAt.get()
-                        link.waterfall=waterfall
-                        link.fftWanted=selectedTab==1&&appViewActive
                         link.foreground=false
                     }else disconnect()
                 }
@@ -379,8 +371,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     link.foreground=true
                     live=link.live;receivedAt.set(link.receivedAt)
                     appViewActive=link.client.appViewActive;appViewStatus=link.client.appViewStatus
-                    ft8Supported=link.client.ft8Supported;ft8State=link.client.ft8Status;ft8Waterfall=link.client.ft8Waterfall;ft8LogInfo=link.client.ft8LogInfo
-                    waterfall=link.waterfall
+                    ft8Supported=link.client.ft8Supported;ft8State=link.client.ft8Status;ft8LogInfo=link.client.ft8LogInfo
                 }else if(keptLink&&client!=null)disconnect()
                 foreground=true
             }
@@ -411,8 +402,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 if(appViewActive&&!current.appViewActive)disarm()
                 appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
                 ft8Supported=current.ft8Supported;ft8State=current.ft8Status;ft8LogInfo=current.ft8LogInfo
-                if(ft8State?.running==true){ft8Waterfall=current.ft8Waterfall;ft8Hint=""}
-                else if(ft8State?.busy!=true){ft8Waterfall=null;if(ft8State?.state=="idle"||ft8State?.state=="failed")ft8Hint=""}
+                if(ft8State?.running==true){ft8Hint=""}
+                else if(ft8State?.busy!=true){if(ft8State?.state=="idle"||ft8State?.state=="failed")ft8Hint=""}
                 if(client===current&&!busy){
                     live=value
                     receivedAt.set(SystemClock.elapsedRealtime())
@@ -424,10 +415,10 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
             catch(error:Exception){
                 if(client===current){
                     disarm();receivedAt.set(0L)
-                    connectionEpoch.incrementAndGet();GalaxyBackgroundLink.detach(current);keptLink=false;keepNotice="";current.setFftRequested(false)
+                    connectionEpoch.incrementAndGet();GalaxyBackgroundLink.detach(current);keptLink=false;keepNotice=""
                     current.finishFt8Log();ft8LogInfo=current.ft8LogInfo
                     scope.launch{current.stopAppView()}
-                    appViewActive=false;appViewStatus="";waterfall=null;waterfallStatus=""
+                    appViewActive=false;appViewStatus=""
                     live=null;client=null
                     memories=null;info=null;fmResult=null;hfResult=null;readStatus=""
                     askLogin=error is GalaxyLoginRequired
@@ -438,58 +429,6 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                 break
             }
             delay(2_000)
-        }
-    }
-    LaunchedEffect(client,selectedTab,appViewActive,foreground,ft8State?.running){
-        val current=client?:return@LaunchedEffect
-        if(!foreground)return@LaunchedEffect
-        val link=GalaxyBackgroundLink.current?.takeIf{it.client===current}
-        if(selectedTab!=1||!appViewActive){
-            link?.fftWanted=false;link?.waterfall=null
-            waterfall=null;waterfallStatus=""
-            return@LaunchedEffect
-        }
-        link?.fftWanted=true
-        waterfall=if(ft8State?.running==true)null else link?.waterfall
-        ft8Waterfall=current.ft8Waterfall
-        waterfallStatus=""
-        current.setFftRequested(true)
-        waterfallStatus="Warte auf echte Audio-FFT-Zeilen …"
-        var lastData=if(waterfall!=null)SystemClock.elapsedRealtime() else 0L
-        try{
-            while(isActive&&client===current&&current.appViewActive&&foreground){
-                if(busy){delay(250);continue}
-                if(current.ft8Status?.running==true){
-                    val data=current.readFt8Waterfall();ensureActive()
-                    if(!busy&&client===current&&data!=null)ft8Waterfall=data
-                    delay(1000)
-                    continue
-                }
-                val batch=current.readWaterfall()
-                ensureActive()
-                val now=SystemClock.elapsedRealtime()
-                if(busy){waterfall=null;lastData=0L;delay(250);continue}
-                if(batch!=null&&live?.hz==batch.hz&&live?.mode==batch.mode){
-                    val updated=mergeWaterfall(waterfall,batch)
-                    if(updated!==waterfall){
-                        waterfall=updated;lastData=now;link?.waterfall=updated
-                        waterfallStatus="● LIVE · echte FFT-Daten"
-                    }
-                }
-                if(lastData!=0L&&now-lastData>1800L){
-                    waterfall=null;lastData=0L;link?.waterfall=null
-                    waterfallStatus="Warte auf frische FFT-Daten …"
-                }
-                delay(400)
-            }
-        }catch(cancelled:CancellationException){throw cancelled}
-        catch(error:Exception){
-            waterfall=null
-            waterfallStatus=if(error is GalaxyLocalError)error.message.orEmpty() else "Keine gültigen FFT-Daten empfangen."
-            appViewActive=current.appViewActive;appViewStatus=current.appViewStatus
-        }finally{
-            val keep=GalaxyBackgroundLink.current?.takeIf{it.client===current}
-            current.setFftRequested(keep!=null&&!keep.foreground&&keep.fftWanted)
         }
     }
     BackHandler(enabled=ft8Fullscreen){ft8Fullscreen=false}
@@ -507,7 +446,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         }
     }
     if(ft8Fullscreen){
-        Ft8Fullscreen(ft8State,ft8Waterfall,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
+        Ft8Fullscreen(ft8State,live,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
         return
     }
     Box(
@@ -526,7 +465,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                     listOf("Radio", "Dekoder", "Map").forEachIndexed { index, label ->
                         NavigationBarItem(
                             selected = selectedTab == index,
-                            onClick = { if(index!=selectedTab)disarm();if(index!=1)client?.setFftRequested(false);selectedTab = index },
+                            onClick = { if(index!=selectedTab)disarm();selectedTab = index },
                             icon = { Text(listOf("◉", "▤", "◎")[index], color = if (selectedTab == index) Cyan else Muted) },
                             label = { Text(label) },
                             colors = NavigationBarItemDefaults.colors(
@@ -572,8 +511,8 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             fmResult=fmResult,hfResult=hfResult,activeSweep=activeSweep,scanSeconds=scanSeconds,
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
-                        1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,waterfall=waterfall,waterfallStatus=waterfallStatus,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,foreground=foreground,
-                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Waterfall=ft8Waterfall,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
+                        1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,
+                            ft8Supported=ft8Supported,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)})
                         2 -> MapPanel(europe, onEurope = { europe = it })
                     }
                 }
