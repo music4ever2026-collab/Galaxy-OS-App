@@ -41,7 +41,7 @@ internal class Ft8DownloadLog(context:Context){
             }
             val file=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
             created=file
-            val header=if(state.psk)"Galaxy OS · ${state.mode} Textempfang\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | Textausschnitt (überlappend, kein vollständiger Zeichenstrom)\n" else if(state.mode=="JS8")"Galaxy OS · JS8 Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Variante | Audio Hz | Sequenz | Dekodierter Text\n" else "Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
+            val header=if(state.streamMode)"Galaxy OS · ${state.mode} Textempfang\nEmpfangszeit Handy (UTC) | Hz | Ton Hz | Pegel (ADC) | FEC-Qualität | Lücken | Überläufe | Textausschnitt (überlappend, kein vollständiger Zeichenstrom)\n" else if(state.mode=="JS8")"Galaxy OS · JS8 Empfangslog\nEmpfangszeit Handy (UTC) | Hz | Variante | Audio Hz | Sequenz | Dekodierter Text\n" else "Galaxy OS · ${state.mode} Empfangslog\nEmpfangszeit Handy (UTC) | ATS UTC (falls bestätigt) | Hz | Engine | SNR dB | Audio Hz | Score | LDPC | Sende-Rufzeichen (Standardformat) | Land (Prefix) | Locator im Telegramm | Meldung\n"
             resolver.openOutputStream(file,"w")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(header)}
                 ?:error("Datei nicht geöffnet")
             check(resolver.update(file,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
@@ -98,12 +98,12 @@ internal class Ft8DownloadLog(context:Context){
     }
     @Synchronized fun appendStream(state:Ft8RemoteStatus,stream:DecoderTextStream){
         val target=uri?:return
-        if(!info.active||!state.psk||stream.text.isBlank()||lastStreamText==stream.text)return
+        if(!info.active||!state.streamMode||stream.text.isBlank()||lastStreamText==stream.text)return
         try{
-            val line="${Instant.now()} | ${state.hz} | ${stream.toneHz} | ${stream.level} | ${stream.text.replace("\r"," ").replace("\n"," ")}\n"
+            val line="${Instant.now()} | ${state.hz} | ${stream.toneHz} | ${stream.level?:""} | ${stream.quality?:""} | ${state.dropped} | ${stream.overflows?:""} | ${stream.text.replace("\r"," ").replace("\n"," ")}\n"
             app.contentResolver.openOutputStream(target,"wa")?.bufferedWriter(Charsets.UTF_8)?.use{it.write(line)}?:error("Datei nicht geöffnet")
             lastStreamText=stream.text
-        }catch(_:Exception){uri=null;seen.clear();lastStreamText=null;info=Ft8LogInfo(false,"PSK-Log Schreibfehler · Downloads/$name")}
+        }catch(_:Exception){uri=null;seen.clear();lastStreamText=null;info=Ft8LogInfo(false,"Text-Log Schreibfehler · Downloads/$name")}
     }
     @Synchronized fun stop(){
         if(info.active)info=Ft8LogInfo(false,"Gespeichert: Downloads/$name")

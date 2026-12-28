@@ -27,9 +27,11 @@ internal data class TextDecodeLine(val sequence:Long,val text:String,val audioHz
 }
 internal fun mergeTextMessages(old:List<TextDecodeLine>,recent:List<TextDecodeLine>):List<TextDecodeLine> = (old+recent).distinctBy{it.sequence}.takeLast(64)
 internal val pskModes=setOf("PSK31","PSK63","PSK125")
-internal val remoteDecoderModes=setOf("FT8","FT4","JS8")+pskModes
-internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int,val locked:Boolean,val errorHz:Double){
-    init{require(text.length<=384&&toneHz in 300..1700&&level in 0..65535&&errorHz.isFinite())}
+internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
+internal val streamModes=pskModes+oliviaModes
+internal val remoteDecoderModes=setOf("FT8","FT4","JS8")+streamModes
+internal data class DecoderTextStream(val text:String,val toneHz:Int,val level:Int?,val locked:Boolean,val errorHz:Double,val quality:Double?=null,val overflows:Long?=null){
+    init{require(text.length<=384&&toneHz in 300..1700&&(level==null||level in 0..65535)&&errorHz.isFinite()&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L))}
 }
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
@@ -44,11 +46,12 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(messages.size<=64&&textLines.size<=64&&textDictionary in 0..6)
     }
     val psk get()=mode in pskModes
-    val textMode get()=psk||mode=="JS8"
+    val streamMode get()=mode in streamModes
+    val textMode get()=streamMode||mode=="JS8"
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->if(psk){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){

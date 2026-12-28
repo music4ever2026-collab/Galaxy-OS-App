@@ -239,3 +239,10 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] Echte begrenzte Textausschnitte, Pegel (ADC-Einheiten), Lock, Audio-Ton und Abweichung/Lücken statt FT8-Slots/Flaggen/Fantasie-SNR. Scrollbares Vollbild, Volumeregler und Downloads-Log. Das Log enthält aufeinanderfolgende geänderte, möglicherweise überlappende Textausschnitte, noch keinen lückenlosen Zeichenstrom; 1000-Hz-Ton zunächst wie lokaler Default. Kein neuer Berechtigungsbedarf.
 - [x] Host-Test für PSK-Mode/Engine und begrenzte Textdaten ergänzt. Keine Geräteprüfung behauptet.
 - [ ] Automatischen Dev-Build prüfen; echte PSK31/63/125-Empfangs-, Stop-, Lautstärke-, Log-, Layout- und WLAN/Watchdog-Tests; FT8/FT4/JS8 Regression. Tonwahl aus App später gezielt ergänzen. Main unberührt.
+
+## Olivia / Contestia App-Anbindung (Dev)
+- [x] OLIVIA und CONTESTIA 8/250 mit bestehenden USB-Presets, Remote-Capability und Textansicht im Hoch-/Querformat. 1500 Hz wie Original, keine UTC und kein Wasserfall.
+- [x] Echte begrenzte Textausschnitte, Walsh-FEC-Qualität (kein SNR/ADC-Ersatz), Lock, Tonabweichung, Lücken und Queue-Überläufe; Downloads-Log mit überlappenden Ausschnitten. Keine weiteren Android-Berechtigungen.
+- [x] Kompatibilität mit älterer Firmware über Capability, Stop/Lease/Volume wie PSK.
+- [ ] CI, echte Empfangstests, Abbruch/Verbindungsverlust, Lautstärkerückstellung, WLAN-Stabilität und Regression. Kein manueller Build gestartet.
+- [ ] Optionaler Remote-Tonregler für PSK/Olivia; weitere Decoder HF APRS, WSPR, CW, RTTY, NAVTEX, Feld-Hell, SSTV, WEFAX.

@@ -128,6 +128,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile var js8Supported=false
         private set
     @Volatile var pskSupported=false
+    @Volatile var oliviaSupported=false
         private set
     private var phoneClockSupported=false
     @Volatile var ft8VolumeSupported=false
@@ -307,6 +308,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             ft4Supported=j.optBoolean("remote_ft4",false)
             js8Supported=j.optBoolean("remote_js8",false)
             pskSupported=j.optBoolean("remote_psk",false)
+            oliviaSupported=j.optBoolean("remote_olivia",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -321,7 +323,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val old=ft8Status?.takeIf{it.mode==mode}?.messages.orEmpty()
             val oldText=ft8Status?.takeIf{it.mode==mode}?.textLines.orEmpty()
             val receivedStream=j.optJSONObject("stream")?.let{data->
-                DecoderTextStream(data.getString("text"),data.getInt("tone_hz"),data.getInt("level"),data.getBoolean("locked"),data.getDouble("error_hz"))
+                DecoderTextStream(data.getString("text"),data.getInt("tone_hz"),if(data.has("level"))data.getInt("level")else null,data.getBoolean("locked"),data.getDouble("error_hz"),if(data.has("quality"))data.getDouble("quality")else null,if(data.has("overflows"))data.getLong("overflows")else null)
             }
             val stream=receivedStream?:ft8Status?.takeIf{it.mode==mode}?.stream?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             ft8Status=Ft8RemoteStatus(resolved,j.getString("reason").take(40),j.getString("engine"),
@@ -389,6 +391,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode in oliviaModes&&!oliviaSupported)throw GalaxyLocalError("Olivia/Contestia benötigt neuere Galaxy OS Firmware.")
             if(mode in pskModes&&!pskSupported)throw GalaxyLocalError("PSK benötigt neuere Galaxy OS Firmware.")
             ft8Log.stop();ft8Status=Ft8RemoteStatus.queued(hz,engine,mode);ft8StopPending=false
             val response=request("/app/ft8","action=start&freq=$hz&engine=$engine&mode=$mode",authenticated,{allowed()&&isActive&&appViewActive})

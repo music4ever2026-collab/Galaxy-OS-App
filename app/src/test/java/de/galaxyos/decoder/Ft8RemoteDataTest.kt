@@ -64,6 +64,15 @@ class Ft8RemoteDataTest{
         }
         assertThrows(IllegalArgumentException::class.java){DecoderTextStream("A".repeat(385),1000,18,true,0.0)}
     }
+    @Test fun oliviaStreamUsesActualQualityNotFakeAdc(){
+        for(mode in oliviaModes){
+            val state=Ft8RemoteStatus.queued(14071000,"original",mode).copy(state="active",stream=DecoderTextStream("CQ",1500,null,true,0.0,2.1,0))
+            assertTrue(state.streamMode&&state.textMode&&!state.psk)
+            assertNull(state.stream?.level)
+            assertEquals(2.1,state.stream?.quality)
+            assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14071000,"fft",mode)}
+        }
+    }
     @Test fun remoteFt4AndUtcProbe(){
         val ft4=Ft8RemoteStatus.queued(7047500,"original","FT4")
         assertEquals("FT4",ft4.mode)
