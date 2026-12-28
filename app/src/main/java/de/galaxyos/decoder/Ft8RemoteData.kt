@@ -31,10 +31,25 @@ internal val oliviaModes=setOf("OLIVIA","CONTESTIA")
 internal val navtexDialHz=setOf(489_000L,517_000L,4_209_000L)
 internal val sstvModes=setOf("SSTV","SSTV_M1")
 internal val sstvDialHz=setOf(3_735_000L,3_845_000L,7_165_000L,7_171_000L,14_230_000L,21_340_000L,28_680_000L)
-internal fun validRemoteDecoderHz(hz:Long,mode:String)=when(mode){"NAVTEX"->hz in navtexDialHz;in sstvModes->hz in sstvDialHz;else->hz in 1_800_000L..30_000_000L}
+internal val wefaxDialHz=setOf(3620600L,4197850L,5855600L,7393100L,7431600L,7793100L,7878100L,8410600L,8680100L,9163100L,9980600L,11028100L,12627350L,12784100L,13918100L,13986600L)
+internal fun validRemoteDecoderHz(hz:Long,mode:String)=when(mode){"NAVTEX"->hz in navtexDialHz;"WEFAX"->hz in wefaxDialHz;in sstvModes->hz in sstvDialHz;else->hz in 1_800_000L..30_000_000L}
 internal val legacyTextModes=setOf("CW","RTTY","NAVTEX")
 internal val streamModes=pskModes+oliviaModes+legacyTextModes+setOf("HFAPRS")
-internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR","FELDHELL")+streamModes+sstvModes
+internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR","FELDHELL","WEFAX")+streamModes+sstvModes
+internal data class WefaxRemoteStatus(val state:Int,val revision:Long,val first:Long,val end:Long,val imageStart:Long,val droppedRows:Long,val ppm:Int,val measured:Int,val hasMeasured:Boolean,val offsetHz:Int){
+    val rows get()=(end-first).toInt()
+    val available get()=state==0&&rows>0
+    val truncated get()=first>imageStart
+    val label get()=when(state){0->if(rows>0)"Bild beendet · $rows Zeilen verfügbar" else "Warte auf Startton";1->"Startton";2->"Phasensynchronisation";else->"Bildempfang · $rows Zeilen"}
+    init{require(state in 0..3&&revision in 0L..4_294_967_295L&&imageStart in 0L..first&&first in 0L..end&&end in 0L..4_294_967_295L&&end-first<=1200&&droppedRows in 0L..4_294_967_295L&&ppm in -5000..5000&&measured in -5000..5000&&offsetHz in -32768..32767)}
+}
+internal class WefaxRemoteImage(val status:WefaxRemoteStatus,val pixels:IntArray){
+    init{require(status.available&&pixels.size==904*status.rows)}
+}
+internal fun decodeWefaxRows(hex:String,count:Int):IntArray{
+    require(count in 1..8&&hex.length==904*2*count&&hex.all{it in '0'..'9'||it in 'a'..'f'})
+    return IntArray(904*count){i->val grey=hex.substring(i*2,i*2+2).toInt(16);0xff000000.toInt() or (grey shl 16) or (grey shl 8) or grey}
+}
 internal data class SstvRemoteStatus(val state:Int,val mode:Int,val rows:Int,val generation:Long,val offsetHz:Int,val paused:Boolean){
     val height get()=if(mode==1)240 else 256
     val label get()=if(mode==1)"Robot36" else "Martin M1"
@@ -88,7 +103,7 @@ internal fun mergeWsprSpots(old:List<WsprSpot>,recent:List<WsprSpot>)=(old+recen
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
     val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
-    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true,val hellRaster:HellRaster?=null,val sstvStatus:SstvRemoteStatus?=null,val sstvImage:SstvRemoteImage?=null){
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true,val hellRaster:HellRaster?=null,val sstvStatus:SstvRemoteStatus?=null,val sstvImage:SstvRemoteImage?=null,val wefaxStatus:WefaxRemoteStatus?=null,val wefaxImage:WefaxRemoteImage?=null){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
@@ -97,6 +112,7 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
         require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }
+    val fax get()=mode=="WEFAX"
     val sstv get()=mode in sstvModes
     val hell get()=mode=="FELDHELL"
     val psk get()=mode in pskModes
@@ -105,11 +121,11 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
     val wspr get()=mode=="WSPR"
     val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes
-    val textMode get()=streamMode||mode=="JS8"||hell||sstv
+    val textMode get()=streamMode||mode=="JS8"||hell||sstv||fax
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->if(sstv){sstvStatus?.let{st->when(st.state){1->"SSTV · ${st.label} · Empfang ${st.rows}/${st.height}";2->"SSTV · Teilbild (${st.rows}/${st.height})";3->"SSTV · ${st.label} · vollständiges Bild";else->"SSTV · warte auf VIS"}}?:"SSTV · Empfänger startet …"} else if(hell){when{hellRaster==null->"Feld-Hell · Empfänger startet …";hellRaster.paused->"Feld-Hell · pausiert";hellRaster.activity->"● Feld-Hell LIVE · Signal erkannt";else->"● Feld-Hell LIVE · warte auf Signal"}} else if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(fax)wefaxStatus?.let{"WEFAX · ${it.label}"}?:"WEFAX · Empfänger startet …" else if(sstv){sstvStatus?.let{st->when(st.state){1->"SSTV · ${st.label} · Empfang ${st.rows}/${st.height}";2->"SSTV · Teilbild (${st.rows}/${st.height})";3->"SSTV · ${st.label} · vollständiges Bild";else->"SSTV · warte auf VIS"}}?:"SSTV · Empfänger startet …"} else if(hell){when{hellRaster==null->"Feld-Hell · Empfänger startet …";hellRaster.paused->"Feld-Hell · pausiert";hellRaster.activity->"● Feld-Hell LIVE · Signal erkannt";else->"● Feld-Hell LIVE · warte auf Signal"}} else if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){

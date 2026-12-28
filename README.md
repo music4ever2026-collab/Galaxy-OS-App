@@ -89,3 +89,10 @@ FT4 nutzt die vorhandene Original-Routine des ATS Mini. Nur für eine ausdrückl
 - [x] Robot36 (default) and Martin M1 use the real original Mini decoder. Seven native sideband presets, real VIS/rows/gaps, no waterfall.
 - [x] Explicit complete-image retrieval only, max four RGB565 rows per request, generation and row/count validation. Display last complete image; PNG to Downloads, no new permission. Never save a partial transfer. Stop and ordinary polling may proceed between requests.
 - [ ] CI and device tests: actual Robot36/Martin M1 receive, image colors/row order, WLAN gap tolerance, save, volume, stop and lease cleanup.
+
+### WEFAX (Preview #26)
+- [x] All 16 existing USB dials including fractional BFO. Existing WEFAX IOC 576/120 LPM receiver, actual sync/row count/offset/slant and dropped raster rows (not audio gap count). Manual image start/end or existing automatic sync; no waterfall.
+- [x] Explicit download of the last stopped retained image (may be partial or truncated), eight grayscale rows per request, exact revision and bounds checked. View actual received raster; save full retained 904-px raster as PNG in Downloads. No new permissions or extra Mini image allocation.
+- [ ] CI and device tests: actual receive, manual/automatic picture end, row orientation/truncation, download/volume/stop/lease and WLAN stability. All catalogue decoder families are now connected, pending runtime verification.
+
+**Handoff:** All agreed remote modes are connected in source: FT8 Original/FFT, FT4, JS8 NORMAL, PSK31/63/125, Olivia/Contestia, HF APRS, WSPR, CW, RTTY, NAVTEX, Feld-Hell, SSTV Robot36/Martin M1 and WEFAX. Release verification and actual ATS Mini tests remain distinct; no synthetic decoded data.

@@ -241,6 +241,22 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
         }
     }
 
+    fun faxCapture(start:Boolean){
+        val current=client?:return
+        if(!foreground||selectedTab!=1||busy||ft8LogBusy||!fresh()||!appViewActive||ft8State?.fax!=true||ft8State?.running!=true)return
+        controlEpoch.incrementAndGet();val epoch=controlEpoch.get();armed.set(true);remote=false
+        fun allowed()=armed.get()&&controlEpoch.get()==epoch&&foreground&&client===current
+        busy=true
+        operation=scope.launch{
+            try{
+                current.faxCapture(start){allowed()}
+                if(allowed())ft8Hint=if(start)"WEFAX-Bildstart angefordert; warte auf Empfangsstatus." else "WEFAX-Bildende angefordert; warte auf Empfangsstatus."
+            }catch(cancelled:CancellationException){throw cancelled}
+            catch(error:Exception){if(allowed())ft8Hint=error.message?:"WEFAX-Bildsteuerung nicht bestätigt."}
+            finally{if(controlEpoch.get()==epoch){armed.set(false);busy=false;operation=null}}
+        }
+    }
+
     fun startSweep(spec:GalaxySweepSpec){
         val current=client?:return
         if(!remote||!armed.get()||busy||live==null||!fresh()||selectedTab!=0||ft8State?.busy==true)return
@@ -457,7 +473,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
     }
     if(qthDialog)Ft8QthDialog(qth,{v->qth=v;qthPrefs.edit().putString("locator",v).apply();qthDialog=false},{qthDialog=false})
     if(ft8Fullscreen){
-        Ft8Fullscreen(ft8State,live,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own,qth,{qthDialog=true})
+        Ft8Fullscreen(ft8State,live,busy,{startOrStopFt8(null,"original",true)},{ft8Fullscreen=false},ft8LogInfo,ft8LogBusy,{toggleFt8Log()},live?.volume,live!=null&&fresh()&&!busy&&client?.ft8VolumeSupported==true&&ft8State?.running==true,{sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own,qth,{qthDialog=true},{faxCapture(it)},ft8Hint)
         return
     }
     Box(
@@ -523,7 +539,7 @@ private fun GalaxyCockpit(owner:LifecycleOwner) {
                             scanNotice=scanNotice,onScan={startSweep(it)},onStopViewing={disarm()},
                             info=info,onLoadInfo={loadTools(false)},onOriginal={openOriginal()},readStatus=readStatus)
                         1 -> DecoderPanel(presetId, onPreset = { tunePreset(it) }, live=live,appViewActive=appViewActive,tuneReady=live!=null&&fresh()&&!busy&&ft8State?.busy!=true,busy=busy,tuneStatus=decoderTuneStatus,
-                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,js8Supported=client?.js8Supported==true,pskSupported=client?.pskSupported==true,oliviaSupported=client?.oliviaSupported==true,aprsSupported=client?.aprsSupported==true,wsprSupported=client?.wsprSupported==true,cwRttySupported=client?.cwRttySupported==true,navtexSupported=client?.navtexSupported==true,feldHellSupported=client?.feldHellSupported==true,sstvSupported=client?.sstvSupported==true,ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
+                            ft8Supported=ft8Supported,ft4Supported=client?.ft4Supported==true,js8Supported=client?.js8Supported==true,pskSupported=client?.pskSupported==true,oliviaSupported=client?.oliviaSupported==true,aprsSupported=client?.aprsSupported==true,wsprSupported=client?.wsprSupported==true,cwRttySupported=client?.cwRttySupported==true,navtexSupported=client?.navtexSupported==true,feldHellSupported=client?.feldHellSupported==true,sstvSupported=client?.sstvSupported==true,wefaxSupported=client?.wefaxSupported==true,onFaxCapture={faxCapture(it)},ft8State=ft8State,ft8Hint=ft8Hint,onFt8={preset,engine,stop->startOrStopFt8(preset,engine,stop)},onFullscreen={ft8Fullscreen=true},ft8LogInfo=ft8LogInfo,ft8LogBusy=ft8LogBusy,onFt8Log={toggleFt8Log()},volumeReady=live!=null&&fresh()&&!busy&&(ft8State?.busy!=true||(ft8State?.running==true&&client?.ft8VolumeSupported==true)),onVolume={sendCommand(GalaxyCommand.Volume(it),decoderAction=true)},own=own,qth=qth,onQth={qthDialog=true})
                         2 -> MapPanel(europe, onEurope = { europe = it },own=own,stations=remember(ft8State?.messages){heardFromFt8(ft8State?.messages.orEmpty())},qth=qth,onQth={qthDialog=true})
                     }
                 }

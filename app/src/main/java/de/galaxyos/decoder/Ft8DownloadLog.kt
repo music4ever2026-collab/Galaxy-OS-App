@@ -27,6 +27,23 @@ internal class Ft8DownloadLog(context:Context){
     private var lastPacketSequence:Long?=null
 
     @Synchronized fun imageNotice(message:String):Ft8LogInfo{info=Ft8LogInfo(false,message);return info}
+    @Synchronized fun saveWefax(hz:Long,image:WefaxRemoteImage):Ft8LogInfo{
+        if(Build.VERSION.SDK_INT<29)return imageNotice("PNG in Downloads benötigt Android 10 oder neuer.")
+        val fileName="Galaxy-OS-WEFAX-${hz}Hz-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.now())+"-"+UUID.randomUUID().toString().take(6)+".png"
+        val resolver=app.contentResolver;var created:Uri?=null
+        try{
+            val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,fileName);put(MediaStore.MediaColumns.MIME_TYPE,"image/png");put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/");put(MediaStore.MediaColumns.IS_PENDING,1)}
+            val target=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
+            created=target
+            val bmp=android.graphics.Bitmap.createBitmap(image.pixels,904,image.status.rows,android.graphics.Bitmap.Config.ARGB_8888)
+            try{resolver.openOutputStream(target,"w")?.use{check(bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}?:error("Datei nicht geöffnet")}
+            finally{bmp.recycle()}
+            check(resolver.update(target,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
+            return imageNotice("Gespeichert: Downloads/$fileName · ${image.status.rows} empfangene Zeilen")
+        }catch(_:Exception){created?.let{runCatching{resolver.delete(it,null,null)}};return imageNotice("Wetterfax geladen, PNG konnte nicht gespeichert werden.")}
+    }
+
     @Synchronized fun saveSstv(hz:Long,image:SstvRemoteImage):Ft8LogInfo{
         if(Build.VERSION.SDK_INT<29)return imageNotice("PNG in Downloads benötigt Android 10 oder neuer.")
         val fileName="Galaxy-OS-SSTV-${if(image.status.mode==1)"R36" else "M1"}-${hz}Hz-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)

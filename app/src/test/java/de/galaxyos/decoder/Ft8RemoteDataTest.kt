@@ -135,4 +135,18 @@ class Ft8RemoteDataTest{
         org.junit.Assert.assertFalse(validRemoteDecoderHz(14074000L,"SSTV"))
         org.junit.Assert.assertTrue(validRemoteDecoderHz(3735000L,"SSTV_M1"))
     }
+    @org.junit.Test fun wefaxStoppedRaster(){
+        val st=WefaxRemoteStatus(0,120,23,1223,0,2,0,0,false,0)
+        org.junit.Assert.assertTrue(st.available&&st.truncated)
+        org.junit.Assert.assertEquals(1200,st.rows)
+        org.junit.Assert.assertFalse(st.copy(state=3).available)
+        org.junit.Assert.assertTrue(runCatching{st.copy(end=1224)}.isFailure)
+        val row=decodeWefaxRows("007fff"+"00".repeat(901),1)
+        org.junit.Assert.assertEquals(0xff000000.toInt(),row[0])
+        org.junit.Assert.assertEquals(0xff7f7f7f.toInt(),row[1])
+        org.junit.Assert.assertEquals(0xffffffff.toInt(),row[2])
+        org.junit.Assert.assertTrue(runCatching{decodeWefaxRows("00",1)}.isFailure)
+        org.junit.Assert.assertFalse(validRemoteDecoderHz(14074000L,"WEFAX"))
+        org.junit.Assert.assertTrue(validRemoteDecoderHz(7878100L,"WEFAX"))
+    }
 }

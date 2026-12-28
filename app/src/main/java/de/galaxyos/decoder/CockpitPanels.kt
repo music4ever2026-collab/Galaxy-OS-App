@@ -204,7 +204,7 @@ private fun DecoderFrequencySelector(selected:DecoderPreset?,onPreset:(String)->
 internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRadioState?=null,
     appViewActive:Boolean=false,
     tuneReady:Boolean=false,busy:Boolean=false,tuneStatus:String="",
-    ft8Supported:Boolean=false,ft4Supported:Boolean=false,js8Supported:Boolean=false,pskSupported:Boolean=false,oliviaSupported:Boolean=false,aprsSupported:Boolean=false,wsprSupported:Boolean=false,cwRttySupported:Boolean=false,navtexSupported:Boolean=false,feldHellSupported:Boolean=false,sstvSupported:Boolean=false,ft8State:Ft8RemoteStatus?=null,
+    ft8Supported:Boolean=false,ft4Supported:Boolean=false,js8Supported:Boolean=false,pskSupported:Boolean=false,oliviaSupported:Boolean=false,aprsSupported:Boolean=false,wsprSupported:Boolean=false,cwRttySupported:Boolean=false,navtexSupported:Boolean=false,feldHellSupported:Boolean=false,sstvSupported:Boolean=false,wefaxSupported:Boolean=false,onFaxCapture:(Boolean)->Unit={},ft8State:Ft8RemoteStatus?=null,
     ft8Hint:String="",onFt8:(DecoderPreset?,String,Boolean)->Unit={_,_,_->},onFullscreen:()->Unit={},
     ft8LogInfo:Ft8LogInfo=Ft8LogInfo(),ft8LogBusy:Boolean=false,onFt8Log:()->Unit={},volumeReady:Boolean=false,onVolume:(Int)->Unit={},own:GeoPoint?=null,qth:String="",onQth:()->Unit={}) {
     val selected=decoderPresets.firstOrNull{it.id==presetId}
@@ -233,7 +233,7 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
                 Text(if(selected?.navtexRemotePreset()==true)"NAVTEX: Abstimmung erst beim Start, Rückkehr zur vorherigen Frequenz beim Stopp." else "Verbunden: Auswahl stimmt direkt Frequenz und Modulation ab.",color=Muted,style=MaterialTheme.typography.bodySmall)
                 if(selected?.mode in remoteDecoderModes||ft8State?.busy==true){
                     val mode=if(ft8State?.busy==true)ft8State.mode else selected?.mode?:"FT8"
-                    val supported=when(mode){"FT4"->ft4Supported;"JS8"->js8Supported;in pskModes->pskSupported;in oliviaModes->oliviaSupported;"HFAPRS"->aprsSupported;"WSPR"->wsprSupported;"FELDHELL"->feldHellSupported;in sstvModes->sstvSupported;"NAVTEX"->navtexSupported;in legacyTextModes->cwRttySupported;else->ft8Supported}
+                    val supported=when(mode){"FT4"->ft4Supported;"JS8"->js8Supported;in pskModes->pskSupported;in oliviaModes->oliviaSupported;"HFAPRS"->aprsSupported;"WSPR"->wsprSupported;"FELDHELL"->feldHellSupported;in sstvModes->sstvSupported;"WEFAX"->wefaxSupported;"NAVTEX"->navtexSupported;in legacyTextModes->cwRttySupported;else->ft8Supported}
                     Ft8StartControls(selected,live,engine,{engine=it},supported,ft8State,busy,appViewActive,ft8Hint,onFt8)
                     OutlinedButton(onClick=onFullscreen,enabled=supported,modifier=Modifier.fillMaxWidth()){Text("$mode Vollbild · Querformat")}
                 }
@@ -247,14 +247,15 @@ internal fun DecoderPanel(presetId:String?,onPreset:(String)->Unit,live:GalaxyRa
         }
         item {
             CockpitCard("Dekodierte Daten") {
-                if(ft8State!=null&&(ft8State.busy||ft8State.messages.isNotEmpty()||ft8State.textLines.isNotEmpty()||ft8State.stream!=null||ft8State.hellRaster!=null||ft8State.sstvStatus!=null||ft8State.sstvImage!=null)){
+                if(ft8State!=null&&(ft8State.busy||ft8State.messages.isNotEmpty()||ft8State.textLines.isNotEmpty()||ft8State.stream!=null||ft8State.hellRaster!=null||ft8State.sstvStatus!=null||ft8State.sstvImage!=null||ft8State.wefaxStatus!=null||ft8State.wefaxImage!=null)){
+                    if(ft8State.fax)WefaxCaptureControls(ft8State,busy||ft8LogBusy||!appViewActive,onFaxCapture)
                     Ft8LogControls(ft8State,ft8LogInfo,ft8LogBusy,onFt8Log)
                     if(!ft8State.textMode)OutlinedButton(onClick=onQth,modifier=Modifier.fillMaxWidth()){Text("QTH "+qth.ifBlank{"setzen"})}
                     Ft8DecodedMessages(ft8State,own)
                     OutlinedButton(onClick={onFt8(selected,engine,true)},enabled=ft8State.busy&&!busy&&ft8State.state!="stopping",modifier=Modifier.fillMaxWidth() ){Text("${ft8State.mode} stoppen")}
                 }else{
                     Text("Noch keine dekodierten Daten vorhanden.",color=Muted)
-                    Text("FT8, FT4, JS8 NORMAL und PSK31/63/125 sind angebunden. Weitere Decoder folgen.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                    Text("Wähle eine Decoderfrequenz und starte den passenden Empfänger am ATS Mini.",style=MaterialTheme.typography.bodySmall,color=Muted)
                 }
             }
         }

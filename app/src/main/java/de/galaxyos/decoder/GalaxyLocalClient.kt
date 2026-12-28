@@ -118,6 +118,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     val ft8LogInfo get()=ft8Log.info
     fun finishFt8Log()=ft8Log.stop()
     suspend fun toggleFt8Log(allowed:()->Boolean={true}):Ft8LogInfo{
+        if(ft8Status?.fax==true)return loadWefax(allowed)
         if(ft8Status?.sstv==true)return loadSstv(allowed)
         return mutex.withLock{
         withContext(Dispatchers.IO){
@@ -127,6 +128,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
         }
     }
     }
+    @Volatile var wefaxSupported=false
+        private set
     @Volatile var sstvSupported=false
         private set
     @Volatile var ft4Supported=false
@@ -155,7 +158,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
         requestWithBody(path,body?.let{value->{value}},sendCredentials,allowed)
     private fun requestWithBody(path:String,body:(()->String)?,sendCredentials:Boolean,allowed:()->Boolean):GalaxyHttpResponse{
         val imagePath=Regex("/app/sstv-row\\.json\\?generation=[0-9]{1,10}&row=[0-9]{1,3}").matches(path)
-        val readOnly=imagePath||path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/ft8.json")
+        val faxPath=Regex("/app/wefax-row\\.json\\?revision=[0-9]{1,10}&first=[0-9]{1,10}&end=[0-9]{1,10}&row=[0-9]{1,10}").matches(path)
+        val readOnly=imagePath||faxPath||path in setOf("/","/rds.json","/radio/tune-status.json","/memories.json","/spectrum.json","/all-spectrum.json","/app/session.json","/app/ft8.json")
         val writeOnly=path in setOf("/radio/tune","/radio/step","/radio/volume","/spectrum/start","/all-spectrum/start","/app/session","/app/ft8")
         require((readOnly&&body==null)||(writeOnly&&body!=null))
         if(!allowed())throw GalaxyLocalError("Fernsteuerung nicht freigegeben.")
@@ -327,6 +331,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             navtexSupported=j.optBoolean("remote_navtex",false)
             feldHellSupported=j.optBoolean("remote_feldhell",false)
             sstvSupported=j.optBoolean("remote_sstv",false)
+            wefaxSupported=j.optBoolean("remote_wefax",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -349,6 +354,9 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             val incomingSstv=j.optJSONObject("sstv")?.let{SstvRemoteStatus(it.getInt("state"),it.getInt("mode"),it.getInt("rows"),it.getLong("generation"),it.getInt("offset_hz"),it.getBoolean("paused"))}
             val sstv= incomingSstv?:ft8Status?.takeIf{it.mode==mode}?.sstvStatus?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             val lastImage=ft8Status?.takeIf{it.mode==mode}?.sstvImage
+            val incomingFax=j.optJSONObject("wefax")?.let{WefaxRemoteStatus(it.getInt("state"),it.getLong("revision"),it.getLong("first"),it.getLong("end"),it.getLong("image_start"),it.getLong("dropped_rows"),it.getInt("ppm"),it.getInt("measured"),it.getBoolean("has_measured"),it.getInt("offset_hz"))}
+            val fax=incomingFax?:ft8Status?.takeIf{it.mode==mode}?.wefaxStatus?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
+            val faxImage=ft8Status?.takeIf{it.mode==mode}?.wefaxImage
             val wspr=j.optJSONObject("wspr")
             val wsprStatus=wspr?.let{WsprRemoteStatus(it.getInt("stage"),it.getInt("outcome"),it.getLong("slot_utc"),it.getLong("countdown"),it.getLong("progress"),it.getLong("work"),it.getLong("aborted"))}
             val spot=wspr?.optJSONObject("result")?.let{runCatching{WsprSpot(it.getString("call"),it.getString("grid"),it.getLong("utc"),it.getInt("dbm"),it.getDouble("quality"),it.getDouble("audio_hz"),it.getDouble("dt"),it.getDouble("sync"),it.getInt("disagreements"))}.getOrNull()}
@@ -357,7 +365,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
                 j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
                 if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
-                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true),hell,sstv,lastImage)
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true),hell,sstv,lastImage,fax,faxImage)
             ft8Checked=true;ft8Supported=true
             ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines);if(receivedStream!=null)ft8Log.appendStream(it,receivedStream);ft8Log.appendWspr(it,listOfNotNull(spot))}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
@@ -403,6 +411,49 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
         if(!checked.json.optBoolean("utc_valid")||
            !remoteUtcClose(checked.startWall,checked.endWall,checked.elapsed,checked.json.optLong("utc_ms",0L)))
             throw GalaxyLocalError("Handy-UTC nicht sicher bestätigt. Bitte Mini per WLAN/Internet synchronisieren.")
+    }
+    suspend fun faxCapture(start:Boolean,allowed:()->Boolean)=mutex.withLock{
+        withContext(Dispatchers.IO){
+            if(!verified||!appViewActive||!wefaxSupported||ft8Status?.fax!=true||ft8Status?.running!=true||!allowed()||!isActive)
+                throw GalaxyLocalError("WEFAX-Bildsteuerung nicht freigegeben.")
+            val response=request("/app/ft8","action="+(if(start)"fax_start" else "fax_stop"),authenticated,{allowed()&&isActive&&appViewActive})
+            if(response.code!=202||JSONObject(response.body).getString("state")!="queued")throw GalaxyLocalError("WEFAX-Bildsteuerung nicht angenommen.")
+        }
+    }
+    private suspend fun loadWefax(allowed:()->Boolean):Ft8LogInfo=withContext(Dispatchers.IO){
+        val initial=ft8Status
+        val status=initial?.wefaxStatus
+        if(initial==null||status==null||!initial.running||!status.available||!appViewActive||!allowed())return@withContext ft8Log.imageNotice("Warte auf das Bildende oder beende den Bildempfang separat.")
+        // Maximum retained 1200 rows in the original Mini history, up to 150
+        // eight-row reads; verify the exact stopped revision and range.
+        val pixels=IntArray(904*status.rows)
+        val deadline=SystemClock.elapsedRealtime()+180_000L
+        try{
+            var row=status.first
+            val token=appToken
+            while(row<status.end){
+                currentCoroutineContext().ensureActive()
+                val count=minOf(8L,status.end-row).toInt()
+                val chunk=mutex.withLock{
+                    fun permitted()=allowed()&&isActive&&appViewActive&&appToken==token&&ft8Status?.running==true&&ft8Status?.fax==true&&ft8Status?.wefaxStatus?.revision==status.revision
+                    if(!permitted()||SystemClock.elapsedRealtime()>deadline)throw GalaxyLocalError("Wetterfax-Übertragung abgebrochen.")
+                    val response=request("/app/wefax-row.json?revision=${status.revision}&first=${status.first}&end=${status.end}&row=$row",sendCredentials=authenticated,allowed={permitted()})
+                    if(response.code!=200)throw GalaxyLocalError("Bild geändert oder nicht mehr verfügbar. Kein unvollständiger Download gespeichert.")
+                    val j=JSONObject(response.body)
+                    require(j.getInt("version")==1&&j.getBoolean("valid")&&j.getLong("revision")==status.revision&&j.getLong("first")==status.first&&j.getLong("end")==status.end&&j.getLong("row")==row&&j.getInt("count")==count)
+                    decodeWefaxRows(j.getString("hex"),count)
+                }
+                chunk.copyInto(pixels,(row-status.first).toInt()*904);row+=count
+                delay(75)
+            }
+            mutex.withLock{
+                if(!allowed()||!isActive||!appViewActive||appToken!=token||ft8Status?.fax!=true||ft8Status?.running!=true)throw GalaxyLocalError("Wetterfax-Übertragung abgebrochen.")
+                val image=WefaxRemoteImage(status,pixels)
+                ft8Status=ft8Status?.copy(wefaxImage=image)
+                ft8Log.saveWefax(initial.hz,image)
+            }
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(error:Exception){ft8Log.imageNotice(if(error is GalaxyLocalError)error.message.orEmpty() else "Wetterfax-Übertragung unterbrochen. Kein unvollständiger Download gespeichert.")}
     }
     private suspend fun loadSstv(allowed:()->Boolean):Ft8LogInfo=withContext(Dispatchers.IO){
         val initial=ft8Status
@@ -454,6 +505,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode=="WEFAX"&&!wefaxSupported)throw GalaxyLocalError("WEFAX benötigt neuere Galaxy OS Firmware.")
             if(mode in sstvModes&&!sstvSupported)throw GalaxyLocalError("SSTV benötigt neuere Galaxy OS Firmware.")
             if(mode=="FELDHELL"&&!feldHellSupported)throw GalaxyLocalError("Feld-Hell benötigt neuere Galaxy OS Firmware.")
             if(mode=="NAVTEX"&&!navtexSupported)throw GalaxyLocalError("NAVTEX benötigt neuere Galaxy OS Firmware.")
