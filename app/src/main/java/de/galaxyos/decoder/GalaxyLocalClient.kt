@@ -120,7 +120,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     suspend fun toggleFt8Log()=mutex.withLock{
         withContext(Dispatchers.IO){
             if(ft8Log.info.active)ft8Log.stop()
-            else ft8Status?.takeIf{it.running&&appViewActive}?.let{ft8Log.start(it)}
+            else ft8Status?.let{if(it.hell)ft8Log.saveHell(it) else if(it.running&&appViewActive)ft8Log.start(it)}
             ft8Log.info
         }
     }
@@ -132,6 +132,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
     @Volatile var aprsSupported=false
     @Volatile var wsprSupported=false
     @Volatile var cwRttySupported=false
+    @Volatile var feldHellSupported=false
+        private set
     @Volatile var navtexSupported=false
         private set
     private var phoneClockSupported=false
@@ -317,6 +319,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
             wsprSupported=j.optBoolean("remote_wspr",false)
             cwRttySupported=j.optBoolean("remote_cw_rtty",false)
             navtexSupported=j.optBoolean("remote_navtex",false)
+            feldHellSupported=j.optBoolean("remote_feldhell",false)
             phoneClockSupported=j.optBoolean("phone_clock",false)
             val state=j.getString("state")
             val resolved=if(ft8StopPending&&(state=="active"||state=="queued"))"stopping" else state
@@ -334,6 +337,8 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 DecoderTextStream(data.getString("text"),if(data.has("tone_hz"))data.getInt("tone_hz")else null,if(data.has("level"))data.getInt("level")else null,data.getBoolean("locked"),if(data.has("error_hz"))data.getDouble("error_hz")else null,if(data.has("quality"))data.getDouble("quality")else null,if(data.has("overflows"))data.getLong("overflows")else null,if(data.has("packet_sequence"))data.getLong("packet_sequence")else null,if(data.has("crc_errors"))data.getLong("crc_errors")else null,if(data.has("wpm"))data.getInt("wpm")else null,if(data.has("baud"))data.getDouble("baud")else null,if(data.has("mark_hz"))data.getDouble("mark_hz")else null,if(data.has("space_hz"))data.getDouble("space_hz")else null,if(data.has("polarity"))data.getInt("polarity")else null,if(data.has("nav_synced"))data.getBoolean("nav_synced")else null,if(data.has("nav_station"))data.getString("nav_station")else null,if(data.has("nav_type"))data.getString("nav_type")else null,if(data.has("nav_serial"))data.getInt("nav_serial")else null,if(data.has("nav_open"))data.getBoolean("nav_open")else null)
             }
             val stream=receivedStream?:ft8Status?.takeIf{it.mode==mode}?.stream?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
+            val receivedHell=j.optJSONObject("hell")?.let{HellRaster(it.getInt("columns"),it.getInt("rows"),it.getInt("center_hz"),it.getInt("level"),it.getBoolean("activity"),it.getBoolean("paused"),it.getString("hex"))}
+            val hell=receivedHell?:ft8Status?.takeIf{it.mode==mode}?.hellRaster?.takeIf{resolved=="idle"||resolved=="failed"||resolved=="stopping"}
             val wspr=j.optJSONObject("wspr")
             val wsprStatus=wspr?.let{WsprRemoteStatus(it.getInt("stage"),it.getInt("outcome"),it.getLong("slot_utc"),it.getLong("countdown"),it.getLong("progress"),it.getLong("work"),it.getLong("aborted"))}
             val spot=wspr?.optJSONObject("result")?.let{runCatching{WsprSpot(it.getString("call"),it.getString("grid"),it.getLong("utc"),it.getInt("dbm"),it.getDouble("quality"),it.getDouble("audio_hz"),it.getDouble("dt"),it.getDouble("sync"),it.getInt("disagreements"))}.getOrNull()}
@@ -342,7 +347,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 j.getLong("hz"),j.getBoolean("offline"),j.getLong("completed_slots"),j.getLong("decoded_slots"),
                 j.getLong("dropped_blocks"),mergeFt8Messages(old,lines),mode,
                 if(j.has("utc_valid"))j.getBoolean("utc_valid") else null,mergeTextMessages(oldText,textLines),
-                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true))
+                j.optBoolean("text_receiving"),j.optBoolean("text_decoding"),j.optBoolean("text_prepared"),j.optInt("text_dictionary",0),stream,wsprStatus,spots,j.optBoolean("gaps_available",true),hell)
             ft8Checked=true;ft8Supported=true
             ft8Status?.let{ft8Log.append(it,lines);ft8Log.appendText(it,textLines);if(receivedStream!=null)ft8Log.appendStream(it,receivedStream);ft8Log.appendWspr(it,listOfNotNull(spot))}
             if(resolved=="idle"||resolved=="failed")ft8Log.stop()
@@ -404,6 +409,7 @@ internal class GalaxyLocalClient(private val context:Context,private val ip:Stri
                 catch(error:Exception){ft8Status=Ft8RemoteStatus.queued(hz,engine,mode).copy(state="failed",reason="utc_required");throw error}
             }
             if(mode=="JS8"&&!js8Supported)throw GalaxyLocalError("JS8 benötigt neuere Galaxy OS Firmware.")
+            if(mode=="FELDHELL"&&!feldHellSupported)throw GalaxyLocalError("Feld-Hell benötigt neuere Galaxy OS Firmware.")
             if(mode=="NAVTEX"&&!navtexSupported)throw GalaxyLocalError("NAVTEX benötigt neuere Galaxy OS Firmware.")
             if(mode in setOf("CW","RTTY")&&!cwRttySupported)throw GalaxyLocalError("CW/RTTY benötigt neuere Galaxy OS Firmware.")
             if(mode=="HFAPRS"&&!aprsSupported)throw GalaxyLocalError("HF APRS benötigt neuere Galaxy OS Firmware.")

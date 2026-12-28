@@ -32,7 +32,27 @@ internal val navtexDialHz=setOf(489_000L,517_000L,4_209_000L)
 internal fun validRemoteDecoderHz(hz:Long,mode:String)=if(mode=="NAVTEX")hz in navtexDialHz else hz in 1_800_000L..30_000_000L
 internal val legacyTextModes=setOf("CW","RTTY","NAVTEX")
 internal val streamModes=pskModes+oliviaModes+legacyTextModes+setOf("HFAPRS")
-internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR")+streamModes
+internal val remoteDecoderModes=setOf("FT8","FT4","JS8","WSPR","FELDHELL")+streamModes
+/** Exactly the Mini's bounded printer columns, no OCR or spectrum. */
+internal data class HellRaster(val columns:Int,val rows:Int,val centerHz:Int,val level:Int,val activity:Boolean,val paused:Boolean,val hex:String){
+    init{require(columns in 0..144&&rows==14&&centerHz in 400..1700&&level in 0..255&&hex.length==columns*30&&hex.all{it in '0'..'9'||it in 'a'..'f'})
+        for(i in 0 until columns)require(hex.substring(i*30,i*30+2) in setOf("00","01"))
+    }
+    fun pixels():IntArray{
+        val out=IntArray(144*28){0xff000000.toInt()}
+        for(i in 0 until columns){
+            val x=144-columns+i;val base=i*30
+            val gap=hex.substring(base,base+2)=="01"
+            for(row in 0 until 14){
+                val ink=hex.substring(base+2+row*2,base+4+row*2).toInt(16)
+                val color=if(gap)0xffffd740.toInt() else 0xff000000.toInt() or (ink shl 16) or (ink shl 8) or ink
+                val y=13-row
+                out[y*144+x]=color;out[(y+14)*144+x]=color
+            }
+        }
+        return out
+    }
+}
 internal data class DecoderTextStream(val text:String,val toneHz:Int?,val level:Int?,val locked:Boolean,val errorHz:Double?,val quality:Double?=null,val overflows:Long?=null,val packetSequence:Long?=null,val crcErrors:Long?=null,val wpm:Int?=null,val baud:Double?=null,val markHz:Double?=null,val spaceHz:Double?=null,val polarity:Int?=null,val navSynced:Boolean?=null,val navStation:String?=null,val navType:String?=null,val navSerial:Int?=null,val navOpen:Boolean?=null){
     init{require(text.length<=(if(baud!=null||navSynced!=null)512 else if(packetSequence!=null)416 else 384)&&(toneHz==null||toneHz in 300..2000)&&(level==null||level in 0..65535)&&(errorHz==null||errorHz.isFinite())&&(quality==null||quality.isFinite())&&(overflows==null||overflows in 0L..4_294_967_295L)&&(packetSequence==null||packetSequence in 0L..4_294_967_295L)&&(crcErrors==null||crcErrors in 0L..4_294_967_295L)&&(wpm==null||wpm in 0..1000)&&(baud==null||baud.isFinite()&&baud in 40.0..55.0)&&(markHz==null||markHz.isFinite()&&markHz in 0.0..3000.0)&&(spaceHz==null||spaceHz.isFinite()&&spaceHz in 0.0..3000.0)&&(polarity==null||polarity in 0..1)&&(navStation==null||navStation.matches(Regex("[A-Z-]")))&&(navType==null||navType.matches(Regex("[A-Z-]")))&&(navSerial==null||navSerial in 0..99))}
 }
@@ -49,7 +69,7 @@ internal fun mergeWsprSpots(old:List<WsprSpot>,recent:List<WsprSpot>)=(old+recen
 internal data class Ft8RemoteStatus(val state:String,val reason:String,val engine:String,val hz:Long,
     val offline:Boolean,val completed:Long,val decoded:Long,val dropped:Long,val messages:List<Ft8Line>,
     val mode:String="FT8",val utcReady:Boolean?=null,val textLines:List<TextDecodeLine> = emptyList(),
-    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true){
+    val textReceiving:Boolean=false,val textDecoding:Boolean=false,val textPrepared:Boolean=false,val textDictionary:Int=0,val stream:DecoderTextStream?=null,val wsprStatus:WsprRemoteStatus?=null,val wsprSpots:List<WsprSpot> = emptyList(),val gapsAvailable:Boolean=true,val hellRaster:HellRaster?=null){
     init{
         require(state in listOf("idle","queued","active","failed","stopping"))
         require(engine=="original"||engine=="fft")
@@ -58,17 +78,18 @@ internal data class Ft8RemoteStatus(val state:String,val reason:String,val engin
         require(completed in 0L..4_294_967_295L&&decoded in 0L..4_294_967_295L&&dropped in 0L..4_294_967_295L)
         require(messages.size<=64&&textLines.size<=64&&wsprSpots.size<=64&&textDictionary in 0..6)
     }
+    val hell get()=mode=="FELDHELL"
     val psk get()=mode in pskModes
     val legacyText get()=mode in legacyTextModes
     val gapLabel get()=if(gapsAvailable&&!legacyText)dropped.toString()else "—"
     val wspr get()=mode=="WSPR"
     val aprs get()=mode=="HFAPRS"
     val streamMode get()=mode in streamModes
-    val textMode get()=streamMode||mode=="JS8"
+    val textMode get()=streamMode||mode=="JS8"||hell
     val running get()=state=="active"
     val busy get()=state=="queued"||state=="active"||state=="stopping"
     val label get()=when(state){
-        "active"->if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
+        "active"->if(hell){when{hellRaster==null->"Feld-Hell · Empfänger startet …";hellRaster.paused->"Feld-Hell · pausiert";hellRaster.activity->"● Feld-Hell LIVE · Signal erkannt";else->"● Feld-Hell LIVE · warte auf Signal"}} else if(wspr)wsprStatus?.let{"● WSPR LIVE · ${it.label}"}?:"WSPR · Empfänger startet …" else if(streamMode){if(stream==null)"$mode · Empfänger startet …" else if(stream.locked)"● $mode LIVE · Signal erkannt" else "● $mode LIVE · warte auf Signal"} else if(mode=="JS8")when{!textPrepared->"JS8 · Wörterbuch/Empfänger vorbereiten …";textDecoding->"● JS8 LIVE · Dekodiert";textReceiving->"● JS8 LIVE · NORMAL";else->"JS8 · Empfang startet …"} else "● $mode LIVE · "+if(engine=="fft")"FFT" else "Original"
         "queued"->"$mode-Start angefordert …"
         "stopping"->"$mode-Stopp angefordert …"
         "failed"->when(reason){

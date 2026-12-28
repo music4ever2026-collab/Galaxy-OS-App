@@ -87,6 +87,16 @@ class Ft8RemoteDataTest{
         assertEquals(listOf(spot),mergeWsprSpots(listOf(spot),listOf(spot)))
         assertThrows(IllegalArgumentException::class.java){Ft8RemoteStatus.queued(14095600,"fft","WSPR")}
     }
+    @Test fun hellRasterPreservesInkAndGaps(){
+        val s=HellRaster(2,14,1500,24,true,false,"00ff"+"00".repeat(13)+"01"+"00".repeat(14))
+        val pixels=s.pixels()
+        assertEquals(4032,pixels.size)
+        assertEquals(0xffffffff.toInt(),pixels[13*144+142])
+        assertEquals(0xffffffff.toInt(),pixels[27*144+142])
+        assertEquals(0xffffd740.toInt(),pixels[143])
+        assertTrue(Ft8RemoteStatus.queued(14072500L,"original","FELDHELL").copy(hellRaster=s).hell)
+        assertTrue(runCatching{HellRaster(145,14,1500,0,false,false,"")}.isFailure)
+    }
     @Test fun navtexUsesOnlyScopedDialsAndGenuineHeader(){
         for(hz in navtexDialHz)assertTrue(validRemoteDecoderHz(hz,"NAVTEX"))
         assertFalse(validRemoteDecoderHz(490000L,"NAVTEX"))

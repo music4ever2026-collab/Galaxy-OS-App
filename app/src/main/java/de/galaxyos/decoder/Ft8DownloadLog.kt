@@ -26,6 +26,26 @@ internal class Ft8DownloadLog(context:Context){
     private var lastStreamText:String?=null
     private var lastPacketSequence:Long?=null
 
+    @Synchronized fun saveHell(state:Ft8RemoteStatus){
+        val raster=state.hellRaster?:return
+        if(!state.hell||raster.columns==0)return
+        if(Build.VERSION.SDK_INT<29){info=Ft8LogInfo(false,"PNG in Downloads benötigt Android 10 oder neuer.");return}
+        val fileName="Galaxy-OS-Feld-Hell-${state.hz}Hz-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss",Locale.ROOT)
+            .withZone(ZoneOffset.UTC).format(Instant.now())+"-"+UUID.randomUUID().toString().take(6)+".png"
+        val resolver=app.contentResolver;var created:Uri?=null
+        try{
+            val values=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,fileName);put(MediaStore.MediaColumns.MIME_TYPE,"image/png");put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/");put(MediaStore.MediaColumns.IS_PENDING,1)}
+            val target=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Datei nicht erstellt")
+            created=target
+            val bmp=android.graphics.Bitmap.createBitmap(raster.pixels(),144,28,android.graphics.Bitmap.Config.ARGB_8888)
+            val scaled=android.graphics.Bitmap.createScaledBitmap(bmp,576,112,false)
+            try{resolver.openOutputStream(target,"w")?.use{check(scaled.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}?:error("Datei nicht geöffnet")}
+            finally{scaled.recycle();bmp.recycle()}
+            check(resolver.update(target,ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)},null,null)>0)
+            info=Ft8LogInfo(false,"Gespeichert: Downloads/$fileName")
+        }catch(_:Exception){created?.let{runCatching{resolver.delete(it,null,null)}};info=Ft8LogInfo(false,"Raster konnte nicht gespeichert werden.")}
+    }
+
     @Synchronized fun start(state:Ft8RemoteStatus){
         if(info.active||!state.running)return
         if(Build.VERSION.SDK_INT<29){info=Ft8LogInfo(false,"Downloads-Log benötigt Android 10 oder neuer.");return}

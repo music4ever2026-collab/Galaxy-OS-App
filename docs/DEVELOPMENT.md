@@ -270,3 +270,10 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 - [x] True signal and synchronization status, station identifier, subject code, message number/open state, polarity, bounded 512-character text. No guessed country, SNR, audio gap count or spectrum. Scrollable text, volume, Downloads observation log, no new permissions. Earlier #22 CI green, physical tests outstanding.
 - [ ] CI and real-device reception, MF restore, stop/lease/volume tests. No manual Actions/flash/hardware test initiated.
 - [ ] Feld-Hell, SSTV and WEFAX remain open.
+
+## Feld-Hell remote (Dev)
+- [x] 14 existing USB presets, own capability, actual 14-row received printer raster with 144 rolling columns, exact ink and gap flags. App presents doubled vertical raster like Mini; no OCR or spectrum. Actual center, level, activity, pause and measured gap count.
+- [x] Portrait/fullscreen scrollable display and volume. Explicit PNG snapshot of visible rolling raster to Downloads, nearest-neighbour scaling on handset only; not a full historical log. No new permissions. Bounds and raster direction tests.
+- [x] #243/#23 NAVTEX CI green, hardware tests open.
+- [ ] CI and hardware reception/restore/gaps/PNG test. No manual Actions/flash/hardware test initiated.
+- [ ] Remaining SSTV and WEFAX.

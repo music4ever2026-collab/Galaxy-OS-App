@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -31,7 +36,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     HorizontalDivider(color=GridBlue)
     val mode=if(state?.busy==true)state.mode else preset?.mode?:"FT8"
     Text("$mode-Decoder am ATS Mini",color=Cyan,fontWeight=FontWeight.Bold)
-    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";"WSPR"->"mit WSPR-App-Schnittstelle";"NAVTEX"->"mit NAVTEX-App-Schnittstelle";in legacyTextModes->"mit CW/RTTY-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
+    if(!supported){Text("Für $mode-Fernstart wird Galaxy OS Dev "+(when(mode){"FT4"->"#235";"JS8"->"mit JS8-App-Schnittstelle";in pskModes->"mit PSK-App-Schnittstelle";in oliviaModes->"mit Olivia/Contestia-App-Schnittstelle";"HFAPRS"->"mit HF-APRS-App-Schnittstelle";"WSPR"->"mit WSPR-App-Schnittstelle";"FELDHELL"->"mit Feld-Hell-App-Schnittstelle";"NAVTEX"->"mit NAVTEX-App-Schnittstelle";in legacyTextModes->"mit CW/RTTY-App-Schnittstelle";else->"#233"})+" benötigt.",color=Muted);return}
     val command=preset?.radioTune()
     val tuned=if(mode=="NAVTEX")preset?.navtexRemotePreset()==true&&live!=null else command!=null&&live?.hz==command.hz&&live?.mode==command.mode&&preset?.mode==mode
     val active=state?.busy==true
@@ -44,7 +49,7 @@ internal fun Ft8StartControls(preset:DecoderPreset?,live:GalaxyRadioState?,engin
     else Button(onClick={onAction(preset,engine,false)},enabled=appViewActive&&tuned&&!busy,modifier=Modifier.fillMaxWidth()){Text("$mode starten")}
     if(!active&&!tuned)Text("Zuerst gewählte $mode-Frequenz und USB am ATS Mini bestätigen lassen.",color=Muted,style=MaterialTheme.typography.bodySmall)
     if(hint.isNotBlank())Text(hint,color=Cyan,style=MaterialTheme.typography.bodySmall)
-    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";"WSPR"->"WSPR · exakte UTC erforderlich, 120-s-Empfangsfenster. Handyzeit wird vor dem Start wie bei FT4 geprüft.";"CW"->"Morse · Original-Empfänger mit tatsächlicher WPM-Anzeige, kein Wasserfall.";"NAVTEX"->"SITOR-B · 100 Baud, 170 Hz Shift. Der eigene NAVTEX-Empfänger stellt den USB-Dial ein; kein Wasserfall.";"RTTY"->"RTTY · Original-Empfänger mit 45.45/50 Baud je Frequenz, automatischer BFO-Suche, kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
+    Text(when(mode){"FT4"->"FT4 braucht gültige UTC. Wenn die Uhr fehlt, versucht die App vor dem Start eine geprüfte Übernahme der automatischen Handyzeit.";"JS8"->"NORMAL · vorhandenes Wörterbuch im Mini, UTC falls vorhanden, sonst bestehende Offline-Suche. Kein Wasserfall.";in pskModes->"BPSK · vorhandener 1000-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";in oliviaModes->"8/250 · vorhandener 1500-Hz-Empfangston. Keine UTC erforderlich, kein Wasserfall.";"HFAPRS"->"300 Baud AX.25/APRS · 1700 Hz · keine UTC erforderlich. Kein Wasserfall.";"WSPR"->"WSPR · exakte UTC erforderlich, 120-s-Empfangsfenster. Handyzeit wird vor dem Start wie bei FT4 geprüft.";"CW"->"Morse · Original-Empfänger mit tatsächlicher WPM-Anzeige, kein Wasserfall.";"FELDHELL"->"Feld-Hell · echte Druckrasterspalten, 1500 Hz. Kein Wasserfall und keine Texterkennung.";"NAVTEX"->"SITOR-B · 100 Baud, 170 Hz Shift. Der eigene NAVTEX-Empfänger stellt den USB-Dial ein; kein Wasserfall.";"RTTY"->"RTTY · Original-Empfänger mit 45.45/50 Baud je Frequenz, automatischer BFO-Suche, kein Wasserfall.";else->"Der Mini nutzt unverändert seine vorhandene FT8-Routine und seine Offline-/UTC-Einstellung."},color=Muted,style=MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -113,6 +118,23 @@ private fun DecoderStreamCard(state:Ft8RemoteStatus){
     }
 }
 @Composable
+private fun HellRasterCard(state:Ft8RemoteStatus){
+    val raster=state.hellRaster
+    Surface(color=Deep,shape=MaterialTheme.shapes.small,border=androidx.compose.foundation.BorderStroke(1.dp,GridBlue),modifier=Modifier.fillMaxWidth()){
+        Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text("FELD-HELL · EMPFANGSRASTER",color=Cyan,fontWeight=FontWeight.Bold)
+            if(raster==null||raster.columns==0)Text("Warte auf echte Druckrasterspalten …",color=Muted)
+            else{
+                val image=remember(raster.hex){Bitmap.createBitmap(raster.pixels(),144,28,Bitmap.Config.ARGB_8888).asImageBitmap()}
+                Image(image,"Empfangenes Feld-Hell Raster",modifier=Modifier.fillMaxWidth().aspectRatio(144f/28f).border(1.dp,GridBlue),contentScale=ContentScale.FillBounds,filterQuality=FilterQuality.None)
+            }
+            if(raster!=null)Text("Ton ${raster.centerHz} Hz · Pegel ${raster.level} · Audio-Lücken ${state.gapLabel} · ${raster.columns}/144 Spalten",color=Muted)
+            Text("Originales Empfangsraster, vertikal wiederholt wie am Mini. Gelb = Unterbrechung. PNG speichert den sichtbaren Ausschnitt.",color=Muted,style=MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
 private fun WsprStatusCard(state:Ft8RemoteStatus){
     val w=state.wsprStatus
     Text(w?.label?:"Warte auf WSPR-Slotstatus …",color=Cyan,fontWeight=FontWeight.Bold)
@@ -138,6 +160,7 @@ private fun WsprSpotCard(m:WsprSpot,own:GeoPoint?){
 @Composable
 internal fun Ft8DecodedMessages(state:Ft8RemoteStatus,own:GeoPoint?){
     Text(state.label,color=if(state.running)Cyan else Muted,style=MaterialTheme.typography.titleMedium)
+    if(state.hell){HellRasterCard(state);return}
     if(state.wspr){WsprStatusCard(state);if(state.wsprSpots.isEmpty())Text("Warte auf echte WSPR-Empfangsmeldungen …",color=Muted) else state.wsprSpots.takeLast(4).asReversed().forEach{WsprSpotCard(it,own)};return}
     if(state.streamMode){DecoderStreamCard(state);return}
     if(state.mode=="JS8"){
@@ -161,7 +184,7 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
                 Text(state?.let{(if(it.hz>0)GalaxyControlMath.label(it.hz,GalaxyMode.USB)+" kHz · " else "")+it.label}?:"Warte auf echte FT8-Daten",color=if(state?.running==true&&live!=null)Cyan else Muted)
             }
             OutlinedButton(onClick=onStop,enabled=live!=null&&state?.busy==true&&!busy&&state.state!="stopping"){Text("Stopp")}
-            OutlinedButton(onClick=onLog,enabled=!logBusy&&(log.active||(live!=null&&state?.running==true))){Text(if(log.active)"Log stoppen" else "Log starten")}
+            OutlinedButton(onClick=onLog,enabled=!logBusy&&(if(state?.hell==true)(state.hellRaster?.columns?:0)>0 else log.active||(live!=null&&state?.running==true))){Text(if(state?.hell==true)"Raster speichern" else if(log.active)"Log stoppen" else "Log starten")}
             OutlinedButton(onClick=onClose){Text("Zurück")}
         }
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -171,7 +194,9 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
         if(log.message.isNotBlank())Text(log.message,color=Muted,style=MaterialTheme.typography.labelSmall)
         DecoderReceptionInfo(live,state,compact=true)
         if(live==null&&state?.messages?.isNotEmpty()==true)Text("Keine aktuelle Geräteverbindung · gespeicherter Empfangsverlauf",color=Muted,style=MaterialTheme.typography.labelSmall)
-        if(state?.wspr==true){
+        if(state?.hell==true){
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()){item{HellRasterCard(state)}}
+        }else if(state?.wspr==true){
             WsprStatusCard(state)
             LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(5.dp)){
                 if(state.wsprSpots.isEmpty())item{Text("Warte auf echte WSPR-Empfangsmeldungen …",color=Muted)}
@@ -195,8 +220,8 @@ internal fun Ft8Fullscreen(state:Ft8RemoteStatus?,live:GalaxyRadioState?,busy:Bo
 
 @Composable
 internal fun Ft8LogControls(state:Ft8RemoteStatus,log:Ft8LogInfo,busy:Boolean,onLog:()->Unit){
-    OutlinedButton(onClick=onLog,enabled=!busy&&(log.active||state.running),modifier=Modifier.fillMaxWidth()){
-        Text(if(log.active)"● ${state.mode}-Log stoppen" else "${state.mode}-Log starten · Downloads")
+    OutlinedButton(onClick=onLog,enabled=!busy&&(if(state.hell)(state.hellRaster?.columns?:0)>0 else log.active||state.running),modifier=Modifier.fillMaxWidth()){
+        Text(if(state.hell)"Raster als PNG speichern · Downloads" else if(log.active)"● ${state.mode}-Log stoppen" else "${state.mode}-Log starten · Downloads")
     }
     if(log.message.isNotBlank())Text(log.message,color=if(log.active)Cyan else Muted,style=MaterialTheme.typography.labelSmall)
 }
@@ -230,7 +255,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
             horizontalArrangement=Arrangement.SpaceBetween){
             Text("${live?.band?:"—"} · ${live?.mode?.name?:"—"}",color=Cyan,style=MaterialTheme.typography.labelMedium)
             Text("RSSI $signal · $snrLabel $snr",color=Muted,style=MaterialTheme.typography.labelMedium)
-            Text((if(state?.wspr==true)"WSPR ${state.wsprSpots.size} · " else if(state?.streamMode==true)"" else "DEC ${state?.decoded?:"—"} · ")+"Audio-Lücken ${state?.gapLabel?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
+            Text((if(state?.wspr==true)"WSPR ${state.wsprSpots.size} · " else if(state?.streamMode==true||state?.hell==true)"" else "DEC ${state?.decoded?:"—"} · ")+"Audio-Lücken ${state?.gapLabel?:"—"}",color=Muted,style=MaterialTheme.typography.labelMedium)
         }
     }else{
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -241,7 +266,7 @@ internal fun DecoderReceptionInfo(live:GalaxyRadioState?,state:Ft8RemoteStatus?,
             DecoderMetric(snrLabel,snr,Modifier.weight(1f))
             DecoderMetric("AUDIO-LÜCKEN",state?.gapLabel?:"—",Modifier.weight(1f))
         }
-        if(state!=null&&!state.streamMode&&!state.wspr){
+        if(state!=null&&!state.streamMode&&!state.wspr&&!state.hell){
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 DecoderMetric("DEKODIERTE SLOTS",state.decoded.toString(),Modifier.weight(1f))
                 DecoderMetric("ABGESCHLOSSEN",state.completed.toString(),Modifier.weight(1f))
