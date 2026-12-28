@@ -189,3 +189,5 @@ Ausschließlich development, korrekten Branch und Datei-/Blob-SHAs vor Änderung
 
 ### CI-Korrektur Preview #12
 - [x] #11 CompileDebugKotlin rot: DecoderVolumeControl und Firmware-Hinweis versehentlich im RadioPanel platziert (volumeReady/onVolume/ft8State dort undefiniert). Ausschließlich diese beiden Zeilen in DecoderPanel verschoben; vorhandener Radio-Lautstärkeregler unverändert. Kein Eingriff in Firmware #234. Automatischer Folge-Build steht aus.
+
+- [x] #12 (ersetzt #11) CI erfolgreich: Unit-Tests, signierte Preview 0.1.8 (Code 9), APK 9.060.738 Bytes, SHA256 aa92ca3af690552f17987e4091d6d6e70fc3ff6617056dd700b25db02d12dbee; gleiche sechs LAN/FGS-Berechtigungen. #234 ebenfalls grün. Andre meldete am 28.12.2026 um 01:33 MEZ, dass alles funktioniert. Details zur Waterfall-Optik, Langzeitstabilität und weiteren Decodern noch offen.
